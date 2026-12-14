@@ -4,7 +4,6 @@
 //   • Listen: two AI personas (Maya and Leo) talk to each other about a topic while you listen.
 // Replies stream back as text; the caller app speaks them aloud.
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
@@ -12,9 +11,8 @@ import { WebSocketServer } from "ws";
 import Anthropic from "@anthropic-ai/sdk";
 
 const PORT = Number(process.env.PORT || 3001);
-// Optional: when set (npm run phone sets one for you), only pages opened with ?key=<ACCESS_KEY>
-// can use the AI, so a public link can't spend your API credits.
-const ACCESS_KEY = process.env.ACCESS_KEY || "";
+// Only this computer can open the app (no phones or other devices on the network).
+const HOST = "127.0.0.1";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const client = new Anthropic(); // reads ANTHROPIC_API_KEY (or an `ant auth login` profile)
@@ -141,8 +139,8 @@ function duoMessages(meIndex, topic, lines) {
 // Web server + WebSocket
 // ---------------------------------------------------------------------------
 const app = express();
-// The caller page is served here too, so everything works from one address (and one
-// HTTPS link on a phone). The live transcript dashboard is at /dashboard.
+// The caller page is served here too, so everything works from one address.
+// The live transcript dashboard is at /dashboard.
 app.get("/dashboard", (req, res) => res.sendFile(path.join(here, "public", "dashboard.html")));
 app.use(express.static(path.join(here, "..", "caller", "public")));
 const server = http.createServer(app);
@@ -156,12 +154,7 @@ const broadcast = (msg) => {
 };
 
 wss.on("connection", (ws, req) => {
-  const params = new URL(req.url, "http://x").searchParams;
-  if (ACCESS_KEY && params.get("key") !== ACCESS_KEY) {
-    ws.close(4001, "Wrong or missing access key");
-    return;
-  }
-  const role = params.get("role");
+  const role = new URL(req.url, "http://x").searchParams.get("role");
   if (role === "watch") {
     watchers.add(ws);
     ws.on("close", () => watchers.delete(ws));
@@ -265,12 +258,8 @@ wss.on("connection", (ws, req) => {
   });
 });
 
-server.listen(PORT, () => {
-  const lan = Object.values(os.networkInterfaces()).flat()
-    .filter((a) => a && a.family === "IPv4" && !a.internal).map((a) => `http://${a.address}:${PORT}`);
+server.listen(PORT, HOST, () => {
   console.log(`\nVoice app ready:
-  On this computer:  http://localhost:${PORT}
-  Live transcript:   http://localhost:${PORT}/dashboard
-  On your Wi-Fi:     ${lan.join("  ") || "(no network found)"}
-                     (Listen mode works there; phones need an https:// link for the microphone. See README.)\n`);
+  Open:             http://localhost:${PORT}
+  Live transcript:  http://localhost:${PORT}/dashboard\n`);
 });

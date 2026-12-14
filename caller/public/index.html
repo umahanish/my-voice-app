@@ -112,7 +112,7 @@
 const $ = (id) => document.getElementById(id);
 
 // ============ Settings ============
-// Served by the AI agent (one address, works through an https link on a phone): talk to the same host.
+// Served by the AI agent (one address): talk to the same host.
 // Served by the stand-alone caller on port 3000: talk to the agent on port 3001.
 const wsProto = location.protocol === "https:" ? "wss" : "ws";
 const defaultAgent = location.port === "3000"
@@ -249,29 +249,22 @@ function addMsg(log, cls, text, label, col) {
 }
 
 // ============ Connection to the AI agent ============
-// Access key from the link (npm run phone adds ?key=…); remembered for this browser tab.
-const accessKey = new URLSearchParams(location.search).get("key") || sessionStorage.accessKey || "";
-if (accessKey) sessionStorage.accessKey = accessKey;
 const micUsable = () => !$("talk").disabled;
 
 let ws, turnId = 0, lastCloseMsg = "Not connected to the AI agent.";
 function connect() {
   ws?.close();
-  const url = new URL($("agentUrl").value);
-  if (accessKey) url.searchParams.set("key", accessKey);
-  ws = new WebSocket(url);
+  ws = new WebSocket($("agentUrl").value);
   ws.onopen = () => {
     if (!talkActive && micUsable()) $("talkState").textContent = "Connected. Tap to start the conversation";
     if (!duo.running) $("duoState").textContent = "";
   };
-  ws.onclose = (e) => {
-    const msg = e.code === 4001
-      ? "This link is missing its access key. Open the full link shown in the terminal (with ?key=…)."
-      : "Can't reach the AI agent — retrying…";
+  ws.onclose = () => {
+    const msg = "Can't reach the AI agent — retrying…";
     lastCloseMsg = msg;
-    if (micUsable() || e.code === 4001) $("talkState").textContent = msg;
+    if (micUsable()) $("talkState").textContent = msg;
     $("duoState").textContent = msg;
-    if (e.code !== 4001) setTimeout(() => ws.readyState === 3 && connect(), 2000);
+    setTimeout(() => ws.readyState === 3 && connect(), 2000);
   };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
@@ -344,7 +337,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null;
 if (!window.isSecureContext) {
   $("talk").disabled = true; $("talk").style.opacity = .5;
-  setTalkState("The microphone only works on an https:// link (or on the computer at localhost). You can still type below, and Listen mode works.");
+  setTalkState("The microphone needs the app opened at http://localhost:3001. You can still type below, and Listen mode works.");
 } else if (!SR) {
   $("talk").disabled = true;
   setTalkState("This browser has no speech recognition. Use Chrome, Edge or Safari, or type below.");
