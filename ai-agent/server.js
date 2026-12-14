@@ -3,19 +3,30 @@
 //   • Talk:   the caller sends what you said; Claude answers like a person on a phone call.
 //   • Listen: two AI personas (Maya and Leo) talk to each other about a topic while you listen.
 // Replies stream back as text; the caller app speaks them aloud.
+//
+// Which AI answers:
+//   npm start        Claude (needs an API key or `ant auth login`). CLAUDE_MODEL picks the model.
+//   npm run local    a free model on this computer through Ollama (no key, no cost; see local-model.js).
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { WebSocketServer } from "ws";
 import Anthropic from "@anthropic-ai/sdk";
+import { LOCAL_MODEL, checkLocalModel, streamLocalReply } from "./local-model.js";
 
 const PORT = Number(process.env.PORT || 3001);
 // Only this computer can open the app (no phones or other devices on the network).
 const HOST = "127.0.0.1";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-const client = new Anthropic(); // reads ANTHROPIC_API_KEY (or an `ant auth login` profile)
+const USE_LOCAL = process.argv.includes("--local");
+
+// Claude model. Cheaper options for long nonstop listening:
+//   CLAUDE_MODEL=claude-sonnet-5-5  (about half the price)   CLAUDE_MODEL=claude-haiku-5-5  (cheapest)
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
+const client = USE_LOCAL ? null : new Anthropic(); // reads ANTHROPIC_API_KEY (or an `ant auth login` profile)
+const AI_NAME = USE_LOCAL ? `free local model (${LOCAL_MODEL})` : `Claude (${CLAUDE_MODEL})`;
 
 // ---------------------------------------------------------------------------
 // How the AI should sound. Shared by both modes.
@@ -24,10 +35,12 @@ const VOICE_RULES = `Because your words are spoken aloud by a text-to-speech voi
 - Speak, don't write. Use contractions and everyday words, vary your sentence length, and sound like a person thinking out loud rather than reading an article.
 - Never use markdown, lists, headings, emoji, links, stage directions, or citation markers.
 - Say numbers, dates, symbols and abbreviations the way a person would say them out loud.
-
+${USE_LOCAL ? `
+Staying honest:
+- You can't look things up. If something depends on recent events or details you're unsure of, say so naturally ("I might be out of date on this, but…") rather than making things up.` : `
 Staying current:
 - If something depends on recent events, or on details you aren't sure about, use web search. Before searching, say a quick natural line like "Hmm, let me check what's new on that." Then talk about what you found conversationally. Don't read out sources or URLs, though you can mention where something came from in passing ("the authors said…").
-- If you already know it well, just talk without searching.`;
+- If you already know it well, just talk without searching.`}`;
 
 const TALK_PROMPT = `You're on a live voice call with someone. Talk the way a warm, curious, well-read friend talks on the phone: relaxed, natural and genuinely engaged. You're happy to talk about anything, from small talk to big ideas like AI forecasts such as "AI 2027", science, history, news, sport, tech, books or personal stuff.
 
@@ -75,19 +88,33 @@ const MAX_RESUMES = 4; // cap on continuing a turn the server paused during web 
 // One spoken reply from Claude, streamed. Returns the assistant messages for
 // this turn (more than one if a web search paused and resumed) and the text.
 // ---------------------------------------------------------------------------
-async function streamReply({ system, messages, onText, onSearch, signal }) {
+// Server-side refusal fallback is available on Opus and Sonnet, not Haiku.
+const FALLBACKS = CLAUDE_MODEL.includes("haiku")
+  ? {}
+  : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" };
+
+function streamReply(args) {
+  return USE_LOCAL ? streamLocalReply(args) : streamClaudeReply(args);
+}
+
+async function streamClaudeReply({ system, messages, onText, onSearch, signal }) {
   const added = [];
   let text = "";
   let containerId; // web search runs in a container; keep it across resumes
   for (let attempt = 0; ; attempt++) {
     const stream = client.beta.messages.stream(
       {
-        model: "claude-opus-5-5",
+        model: CLAUDE_MODEL,
         max_tokens: 64000,
         output_config: { effort: "low" }, // quick, conversational turns
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default", // if the model declines, the API retries on a fallback model
-        system: [{ type: "text", text: system }, { type: "text", text: todayLine() }],
+        ...FALLBACKS, // if the model declines, the API retries on a fallback model
+        // Prompt caching: the instructions and the conversation so far are mostly the same on
+        // every turn, so they're cached and re-read at a small fraction of the normal price.
+        cache_control: { type: "ephemeral" }, // caches the growing conversation
+        system: [
+          { type: "text", text: system, cache_control: { type: "ephemeral" } }, // caches the instructions
+          { type: "text", text: todayLine() },
+        ],
         tools: TOOLS,
         ...(containerId ? { container: containerId } : {}),
         messages: [...messages, ...added],
@@ -103,6 +130,7 @@ async function streamReply({ system, messages, onText, onSearch, signal }) {
       }
     }
     const final = await stream.finalMessage();
+    if (process.env.SHOW_USAGE) console.log("usage:", JSON.stringify(final.usage));
     if (final.container?.id) containerId = final.container.id;
     added.push({ role: "assistant", content: final.content });
 
@@ -164,6 +192,7 @@ wss.on("connection", (ws, req) => {
   }
 
   console.log("Caller connected");
+  ws.send(JSON.stringify({ type: "info", ai: AI_NAME }));
   broadcast({ type: "status", text: "Caller connected" });
   const history = []; // Talk mode: this call's conversation
   let current = null; // AbortController for the reply in progress
@@ -260,8 +289,12 @@ wss.on("connection", (ws, req) => {
   });
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`\nVoice app ready:
+server.listen(PORT, HOST, async () => {
+  if (USE_LOCAL) {
+    const problem = await checkLocalModel();
+    if (problem) console.log("\n" + problem);
+  }
+  console.log(`\nVoice app ready, using ${AI_NAME}:
   Open:             http://localhost:${PORT}
   Live transcript:  http://localhost:${PORT}/dashboard\n`);
 });

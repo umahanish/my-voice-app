@@ -52,7 +52,7 @@ flowchart LR
         WS -. "copy of every message" .-> Dash
     end
 
-    Claude["🧠 Claude API<br/>claude-opus-5-5"]
+    Claude["🧠 Claude API<br/>(or a free local model)"]
 
     You -- "1 · speaks" --> Mic
     STT -- "2 · your words (text)" --> WS
@@ -181,15 +181,55 @@ You need **Node.js 18+** and **Chrome, Edge or Safari** (Firefox has no speech r
 git clone https://github.com/umahanish/my-voice-app
 cd my-voice-app/ai-agent
 npm install
+```
+
+Then pick which AI answers. The voices and speech recognition are free either way: your browser does them.
+
+| | Claude | Free local model |
+|---|---|---|
+| Start with | `npm start` | `npm run local` |
+| Needs | A Claude Console account: `ant auth login`, or an API key in `ANTHROPIC_API_KEY` | [Ollama](https://ollama.com) installed, and a computer with at least 16 GB of memory |
+| Cost | Pay per use (see below) | Free |
+| Quality | Natural, knowledgeable conversation | Noticeably less natural and knowledgeable |
+| Recent topics (e.g. AI 2027) | Searches the web when needed | Can't look things up, so it may not know |
+| Internet | Needed | Not needed after the model is downloaded |
+
+Then open **http://localhost:3001**. The page shows which AI is answering, under the title.
+
+The app only accepts connections from the computer it runs on, so other devices on your network can't open it or use your API key.
+
+### Option 1: Claude
+
+```bash
 ant auth login              # or: export ANTHROPIC_API_KEY=sk-ant-...
 npm start
 ```
 
-Open **http://localhost:3001**.
+Getting access: sign in with `ant auth login`, or create a key at https://platform.claude.com and set `ANTHROPIC_API_KEY`. A claude.ai Pro or Max subscription doesn't cover this; it's billed separately, per use.
 
-Getting a Claude API key: sign in with `ant auth login`, or create a key at https://platform.claude.com and set `ANTHROPIC_API_KEY`.
+**What it costs.** Listen mode talks nonstop, so cost adds up while it runs. The app uses prompt caching (the instructions and the conversation so far are re-read from a cache at a small fraction of the normal price), sends only the recent part of long conversations, and answers at a quick, low thinking level. Rough estimates for an hour of nonstop listening, which vary with how long the replies are:
 
-The app only accepts connections from the computer it runs on, so other devices on your network can't open it or use your API key.
+| Model | How to choose it | Rough cost per hour of listening |
+|---|---|---|
+| Claude Opus 5.5 (default, best) | `npm start` | about $2 |
+| Claude Sonnet 5.5 | `CLAUDE_MODEL=claude-sonnet-5-5 npm start` | about $1 |
+| Claude Haiku 5.5 (cheapest) | `CLAUDE_MODEL=claude-haiku-5-5 npm start` | about 5 to 10 cents |
+
+Web searches cost about 1 cent each on top. On Windows PowerShell, set the model with `$env:CLAUDE_MODEL="claude-haiku-5-5"` and then `npm start`. To see the real token counts, including cache reads, start with `SHOW_USAGE=1`.
+
+### Option 2: Free local model (no account, no key)
+
+1. Install **Ollama** from https://ollama.com and open it.
+2. Download a model once (about 5 GB):
+   ```bash
+   ollama pull llama3.1:8b
+   ```
+3. Start the app with it:
+   ```bash
+   npm run local
+   ```
+
+If something is missing, the terminal says what to do. To use a different model you've downloaded, start with `LOCAL_MODEL=<name> npm run local` (see `ollama list`). On a less powerful laptop, try a smaller one such as `llama3.2` (faster, but simpler conversation).
 
 ### Using the app
 
@@ -213,6 +253,8 @@ The caller can also run as its own app on port 3000 (`cd caller && npm start`), 
 - **Voice choice:** the most natural-sounding voices on your device are picked automatically, one for Maya and one for Leo; change them and the speaking speed in Settings.
 - **Typing fallback:** a text box for when you can't talk.
 - **Live transcript:** the agent's dashboard shows every message as it happens.
+- **Claude or free:** run on Claude, or on a free AI model on your own computer through Ollama (`npm run local`).
+- **Cheaper nonstop listening:** prompt caching, a short recent-history window, and a choice of cheaper Claude models.
 - **Refusal fallback:** if Claude declines a request, the API automatically retries it on a fallback model (`fallbacks: "default"`).
 
 ---
@@ -227,6 +269,7 @@ my-voice-app/
 │   └── public/index.html    the whole caller: mic, speech recognition, speech, chat log
 └── ai-agent/                🤖 App 2: AI Voice Agent
     ├── server.js            Express + WebSocket server, talks to Claude, also serves the caller page
+    ├── local-model.js       the free local model option (Ollama)
     ├── package.json
     └── public/dashboard.html  live transcript dashboard (at /dashboard)
 ```
@@ -259,7 +302,9 @@ The dashboard connects with `?role=watch` and only receives a copy of the conver
 | Rules for sounding natural when spoken | `VOICE_RULES` in `ai-agent/server.js` |
 | Topic suggestions in Listen mode | `TOPICS` in `caller/public/index.html` |
 | Turn off web search | Remove `tools: TOOLS` in `ai-agent/server.js` |
-| Which Claude model / how hard it thinks | `model` and `output_config.effort` in `ai-agent/server.js` |
+| Which Claude model | `CLAUDE_MODEL=… npm start` (see Run it) |
+| How hard Claude thinks | `output_config.effort` in `ai-agent/server.js` |
+| Which free local model | `LOCAL_MODEL=… npm run local` |
 | Turn off the refusal fallback | Remove the `betas` and `fallbacks` lines in `ai-agent/server.js` |
 | Ports | `PORT=4000 npm start` (then update the agent address in the caller's Settings) |
 | Language | The caller uses your browser's language for speech recognition |
@@ -269,7 +314,8 @@ The dashboard connects with `?role=watch` and only receives a copy of the conver
 | Problem | Fix |
 |---|---|
 | "Agent offline — retrying…" | Start the AI agent (`cd ai-agent && npm start`) and check the address in Settings. |
-| "Sorry, I hit a problem reaching the AI" | Check the agent's terminal. Usually the API key is missing or wrong. |
+| "Sorry, I hit a problem reaching the AI" | Check the agent's terminal. With Claude, usually the API key is missing or wrong. With the local model, Ollama isn't open or the model isn't downloaded. |
+| The local model is very slow | Try a smaller model (`LOCAL_MODEL=llama3.2 npm run local`) and close other heavy apps. |
 | The mic button is greyed out | Your browser has no speech recognition. Use Chrome, Edge or Safari, or type. |
 | "Microphone permission was denied" | Allow the microphone in the browser's site settings and reload. |
 | The AI keeps answering itself | Turn off "Let me interrupt", or use headphones. |

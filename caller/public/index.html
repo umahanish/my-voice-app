@@ -65,6 +65,7 @@
 <body>
 <main>
   <h1>🎙️ Voice Caller</h1>
+  <div class="sub" id="aiInfo" style="margin-top:-8px"></div>
   <div class="tabs">
     <button id="tabTalk" class="on">🗣️ Talk to the AI</button>
     <button id="tabListen">🎧 Listen to two AIs</button>
@@ -268,6 +269,7 @@ function connect() {
   };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
+    if (m.type === "info") { $("aiInfo").textContent = "Answering: " + m.ai; return; }
     if (m.id !== turnId) return; // an old, interrupted reply
     (mode === "listen" ? duoMessage : talkMessage)(m);
   };
@@ -436,7 +438,8 @@ function duoMessage(m) {
     if (t.text.trim()) { duo.lines.push({ speaker: t.speaker, text: t.text.trim() }); duo.unspoken.push(t); duo.total++; }
     duo.errors = 0;
     // The conversation can run for hours: keep only the recent part in memory and on the page.
-    if (duo.lines.length > 200) duo.lines.splice(0, duo.lines.length - 200);
+    // (Always drop 30 at a time, so the chunks sent below keep lining up.)
+    if (duo.lines.length >= 150) duo.lines.splice(0, 30);
     const bubbles = $("duoLog").querySelectorAll(".msg");
     for (let i = 0; i < bubbles.length - 150; i++) bubbles[i].remove();
     duo.inFlight = null;
@@ -463,11 +466,15 @@ function duoPump() {
   if (!duo.running) return;
   duo.unspoken = duo.unspoken.filter(t => t.lastU && !t.lastU.ended);
   if (duo.inFlight || duo.unspoken.length > 1) return;
-  // No limit: they keep talking until you press Stop. Only the most recent 60 lines are sent,
-  // plus how many there have been, so long conversations stay fast.
+  // No limit: they keep talking until you press Stop. Only the recent part is sent (30 to 60
+  // lines, plus how many there have been), so long conversations stay fast. The starting line
+  // only moves forward 30 at a time, so most requests begin the same way and the AI's
+  // prompt cache can re-use them cheaply.
+  const n = duo.lines.length;
+  const start = n <= 60 ? 0 : Math.floor((n - 30) / 30) * 30;
   turnId++;
   duo.inFlight = { speaker: null, text: "", bubble: null, split: null, lastU: null };
-  if (!send({ type: "duo_next", id: turnId, topic: $("topic").value, lines: duo.lines.slice(-60), total: duo.total })) {
+  if (!send({ type: "duo_next", id: turnId, topic: $("topic").value, lines: duo.lines.slice(start), total: duo.total })) {
     duo.inFlight = null;
     retryDuo("Can't reach the AI agent");
   }
