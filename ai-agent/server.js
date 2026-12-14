@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { WebSocketServer } from "ws";
 import Anthropic from "@anthropic-ai/sdk";
-import { LOCAL_MODEL, checkLocalModel, streamLocalReply } from "./local-model.js";
+import { localModelName, checkLocalModel, streamLocalReply } from "./local-model.js";
 
 const PORT = Number(process.env.PORT || 3001);
 // Only this computer can open the app (no phones or other devices on the network).
@@ -26,7 +26,7 @@ const USE_LOCAL = process.argv.includes("--local");
 //   CLAUDE_MODEL=claude-sonnet-5-5  (about half the price)   CLAUDE_MODEL=claude-haiku-5-5  (cheapest)
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
 const client = USE_LOCAL ? null : new Anthropic(); // reads ANTHROPIC_API_KEY (or an `ant auth login` profile)
-const AI_NAME = USE_LOCAL ? `free local model (${LOCAL_MODEL})` : `Claude (${CLAUDE_MODEL})`;
+const aiName = () => (USE_LOCAL ? `free local model (${localModelName()})` : `Claude (${CLAUDE_MODEL})`);
 
 // ---------------------------------------------------------------------------
 // How the AI should sound. Shared by both modes.
@@ -144,6 +144,26 @@ async function streamClaudeReply({ system, messages, onText, onSearch, signal })
   }
 }
 
+// Turns an error into a plain explanation with what to do about it.
+function explainError(err) {
+  if (err?.userMessage) return err.userMessage; // local model errors already explain themselves
+  const msg = String(err?.message || err);
+  const restart = "then stop the app (Ctrl+C) and run npm start again.";
+  if (err instanceof Anthropic.AuthenticationError || /resolve authentication|api key|apiKey/i.test(msg))
+    return `Claude couldn't sign in: no valid API key was found. Run "ant auth login" or set ANTHROPIC_API_KEY, ${restart} To use the free local model instead, run npm run local.`;
+  if (err instanceof Anthropic.PermissionDeniedError)
+    return `This Claude account isn't allowed to do that (${msg.slice(0, 120)}).`;
+  if (err instanceof Anthropic.NotFoundError)
+    return `The model ${CLAUDE_MODEL} isn't available to your Claude account. Try another one, for example CLAUDE_MODEL=claude-sonnet-5-5.`;
+  if (err?.status === 402 || /credit balance|billing/i.test(msg))
+    return "Your Claude account is out of credit. Add credit at platform.claude.com, or run npm run local to use the free local model.";
+  if (err instanceof Anthropic.RateLimitError)
+    return "Claude's usage limit was reached for now (too many requests, or a spending limit). Wait a minute and try again.";
+  if (err instanceof Anthropic.APIConnectionError)
+    return "Can't reach Claude. Check your internet connection.";
+  return `The AI had a problem: ${msg.slice(0, 200)}`;
+}
+
 // Build one persona's view of the Listen-mode transcript: their own lines are
 // "assistant", the other persona's lines are "user".
 function duoMessages(meIndex, topic, lines, total) {
@@ -192,7 +212,7 @@ wss.on("connection", (ws, req) => {
   }
 
   console.log("Caller connected");
-  ws.send(JSON.stringify({ type: "info", ai: AI_NAME }));
+  ws.send(JSON.stringify({ type: "info", ai: aiName() }));
   broadcast({ type: "status", text: "Caller connected" });
   const history = []; // Talk mode: this call's conversation
   let current = null; // AbortController for the reply in progress
@@ -277,9 +297,11 @@ wss.on("connection", (ws, req) => {
   });
 
   function reportError(err, turnId) {
-    console.error("Claude error:", err?.message || err);
-    send({ type: "error", id: turnId, text: "Sorry, I hit a problem reaching the AI. Please try again." });
-    broadcast({ type: "status", text: "Error: " + (err?.message || err) });
+    const reason = explainError(err);
+    console.error(`AI error: ${err?.message || err}\n   → ${reason}`);
+    // `text` is spoken; `detail` (the reason and how to fix it) is shown on the page.
+    send({ type: "error", id: turnId, text: "Sorry, something's wrong. The reason is on the screen.", detail: reason });
+    broadcast({ type: "status", text: "Error: " + reason });
   }
 
   ws.on("close", () => {
@@ -291,10 +313,14 @@ wss.on("connection", (ws, req) => {
 
 server.listen(PORT, HOST, async () => {
   if (USE_LOCAL) {
-    const problem = await checkLocalModel();
-    if (problem) console.log("\n" + problem);
+    const { problem } = await checkLocalModel();
+    if (problem) console.log(`\n⚠️  ${problem}\n   (The app is running; it will work as soon as this is fixed.)`);
+  } else {
+    // A quick free check that the Claude login works (listing a model doesn't cost anything).
+    try { await client.models.retrieve(CLAUDE_MODEL); }
+    catch (err) { console.log(`\n⚠️  ${explainError(err)}`); }
   }
-  console.log(`\nVoice app ready, using ${AI_NAME}:
+  console.log(`\nVoice app ready, using ${aiName()}:
   Open:             http://localhost:${PORT}
   Live transcript:  http://localhost:${PORT}/dashboard\n`);
 });

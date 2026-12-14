@@ -229,7 +229,13 @@ Web searches cost about 1 cent each on top. On Windows PowerShell, set the model
    npm run local
    ```
 
-If something is missing, the terminal says what to do. To use a different model you've downloaded, start with `LOCAL_MODEL=<name> npm run local` (see `ollama list`). On a less powerful laptop, try a smaller one such as `llama3.2` (faster, but simpler conversation).
+The app uses a model you've already downloaded: `llama3.1:8b` if you have it, otherwise another well-known chat model such as `llama3.2`. The page shows which one, under the title. To choose one yourself (any name from `ollama list`), on Windows, Mac or Linux:
+
+```bash
+npm run local -- --model llama3.2:3b
+```
+
+If something is missing (Ollama not open, no model downloaded), the terminal and the page both say what to do. On a less powerful laptop, a smaller model such as `llama3.2` is faster, but the conversation is simpler.
 
 ### Using the app
 
@@ -304,7 +310,7 @@ The dashboard connects with `?role=watch` and only receives a copy of the conver
 | Turn off web search | Remove `tools: TOOLS` in `ai-agent/server.js` |
 | Which Claude model | `CLAUDE_MODEL=… npm start` (see Run it) |
 | How hard Claude thinks | `output_config.effort` in `ai-agent/server.js` |
-| Which free local model | `LOCAL_MODEL=… npm run local` |
+| Which free local model | `npm run local -- --model <name>` |
 | Turn off the refusal fallback | Remove the `betas` and `fallbacks` lines in `ai-agent/server.js` |
 | Ports | `PORT=4000 npm start` (then update the agent address in the caller's Settings) |
 | Language | The caller uses your browser's language for speech recognition |
@@ -315,7 +321,7 @@ The dashboard connects with `?role=watch` and only receives a copy of the conver
 |---|---|
 | "Agent offline — retrying…" | Start the AI agent (`cd ai-agent && npm start`) and check the address in Settings. |
 | "Sorry, I hit a problem reaching the AI" | Check the agent's terminal. With Claude, usually the API key is missing or wrong. With the local model, Ollama isn't open or the model isn't downloaded. |
-| The local model is very slow | Try a smaller model (`LOCAL_MODEL=llama3.2 npm run local`) and close other heavy apps. |
+| The local model is very slow | Try a smaller model (`npm run local -- --model llama3.2`) and close other heavy apps. |
 | The mic button is greyed out | Your browser has no speech recognition. Use Chrome, Edge or Safari, or type. |
 | "Microphone permission was denied" | Allow the microphone in the browser's site settings and reload. |
 | The AI keeps answering itself | Turn off "Let me interrupt", or use headphones. |

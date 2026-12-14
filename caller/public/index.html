@@ -330,7 +330,7 @@ function talkMessage(m) {
     talkSplit.flush(); aiBubble = null;
     waitingForReply = false; talkSpeechChanged();
   } else if (m.type === "error") {
-    addMsg("talkLog", "err", m.text); speak(m.text, 0);
+    addMsg("talkLog", "err", m.detail || m.text); speak(m.text, 0);
     waitingForReply = false; talkSpeechChanged();
   }
 }
@@ -447,7 +447,7 @@ function duoMessage(m) {
   } else if (m.type === "error") {
     t.bubble?.remove();
     duo.inFlight = null;
-    retryDuo("The AI didn't answer");
+    retryDuo(m.detail || "The AI didn't answer");
   }
 }
 
@@ -485,9 +485,9 @@ function duoPump() {
 function retryDuo(why) {
   if (!duo.running) return;
   duo.errors++;
-  if (duo.errors > 10) return stopDuo(`${why}. Stopped after several tries; press Start to try again.`);
+  if (duo.errors > 10) return stopDuo(`${why.replace(/\.$/, "")}. Stopped after several tries; press Start to try again.`);
   const wait = Math.min(30, 2 * duo.errors);
-  setDuoState(`${why}, trying again in ${wait} seconds…`);
+  setDuoState(`${why.replace(/\.$/, "")}. Trying again in ${wait} seconds…`);
   clearTimeout(duo.retryTimer);
   duo.retryTimer = setTimeout(duoPump, wait * 1000);
 }

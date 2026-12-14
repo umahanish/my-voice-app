@@ -2,32 +2,66 @@
 // Used when the agent is started with `npm run local`.
 //
 // Setup once:  install Ollama, then run   ollama pull llama3.1:8b
-// Use another model with:  LOCAL_MODEL=<name> npm run local   (any model from `ollama list`)
+// It uses a model you've already downloaded; to choose one:  npm run local -- --model <name>
 
 export const OLLAMA_URL = (process.env.OLLAMA_URL || "http://127.0.0.1:11434").replace(/\/$/, "");
-export const LOCAL_MODEL = process.env.LOCAL_MODEL || "llama3.1:8b";
+// Choose a model with  npm run local -- --model llama3.2  (works on Windows, Mac and Linux)
+// or the LOCAL_MODEL environment variable. If neither is set, one you've downloaded is picked.
+const argIndex = process.argv.indexOf("--model");
+const WANTED = (argIndex > 0 && process.argv[argIndex + 1]) || process.env.LOCAL_MODEL || "";
+// Well-known chat models, best first, used when picking automatically.
+const FAMILIES = ["llama3.1:8b", "llama3.1", "llama3.2", "llama3.3", "llama3", "qwen3", "qwen2.5", "gemma3", "gemma2", "mistral", "phi4", "phi3", "llama"];
+const PREFERRED = "llama3.1:8b";
+let current = null; // the model actually in use, once found
 
-const HELP = `To use the free local model:
-  1. Install Ollama from https://ollama.com and open it.
-  2. In a terminal, run:  ollama pull ${LOCAL_MODEL}
-  3. Start this app again with:  npm run local`;
+export const localModelName = () => current || WANTED || PREFERRED;
+
+// An error with a plain-language explanation for the page.
+export class LocalModelError extends Error {
+  constructor(userMessage) { super(userMessage); this.userMessage = userMessage; }
+}
+
+const NOT_RUNNING = `Ollama isn't running. Open the Ollama app (or run "ollama serve" in a terminal), then try again.`;
+
+async function installedModels() {
+  try {
+    const res = await fetch(`${OLLAMA_URL}/api/tags`);
+    const tags = await res.json();
+    return (tags.models || []).map((m) => m.name);
+  } catch {
+    throw new LocalModelError(NOT_RUNNING);
+  }
+}
+
+// Picks the model to use: the one you chose, otherwise the best well-known chat model you've
+// downloaded (llama3.1:8b first), otherwise any downloaded model that can chat.
+async function resolveModel() {
+  const names = await installedModels();
+  if (!names.length) throw new LocalModelError(`Ollama has no models downloaded yet. In a terminal, run:  ollama pull ${PREFERRED}`);
+  let match;
+  if (WANTED) {
+    match = names.find((n) => n === WANTED || n === `${WANTED}:latest`);
+    if (!match) throw new LocalModelError(`The model "${WANTED}" isn't downloaded in Ollama. Run:  ollama pull ${WANTED}   (models you have: ${names.join(", ")}; or leave out --model to pick one automatically)`);
+  } else {
+    for (const family of FAMILIES) {
+      match = names.find((n) => n === family || n.startsWith(family + ":") || n.startsWith(family + "-"));
+      if (match) break;
+    }
+    // Otherwise any model that can chat (embedding-only models can't).
+    match ||= names.find((n) => !/embed|nomic|bge|minilm|rerank/i.test(n));
+    if (!match) throw new LocalModelError(`Your Ollama models (${names.join(", ")}) can't chat. Run:  ollama pull ${PREFERRED}`);
+  }
+  current = match;
+  return match;
+}
 
 // Checked at startup, so problems show up in the terminal straight away.
 export async function checkLocalModel() {
-  let tags;
   try {
-    const res = await fetch(`${OLLAMA_URL}/api/tags`);
-    tags = await res.json();
-  } catch {
-    return `⚠️  Ollama isn't running at ${OLLAMA_URL}.\n${HELP}`;
+    return { model: await resolveModel() };
+  } catch (err) {
+    return { problem: err.userMessage || String(err) };
   }
-  const names = (tags.models || []).map((m) => m.name);
-  const wanted = LOCAL_MODEL.includes(":") ? LOCAL_MODEL : `${LOCAL_MODEL}:latest`;
-  if (!names.includes(wanted)) {
-    return `⚠️  The model "${LOCAL_MODEL}" isn't downloaded yet. Run:  ollama pull ${LOCAL_MODEL}` +
-      (names.length ? `\n   (Models you have: ${names.join(", ")}. Pick one with LOCAL_MODEL=<name> npm run local)` : "");
-  }
-  return null;
 }
 
 // Some local models "think out loud" inside <think>…</think> before answering. That must not be
@@ -59,13 +93,17 @@ function thinkFilter() {
 
 // Same shape as the Claude version in server.js: streams text to onText and returns
 // the assistant message(s) to keep in the conversation history.
-export async function streamLocalReply({ system, messages, onText, signal }) {
-  const res = await fetch(`${OLLAMA_URL}/api/chat`, {
+export async function streamLocalReply(args, retried = false) {
+  const { system, messages, onText, signal } = args;
+  if (!current) await resolveModel();
+  let res;
+  try {
+    res = await fetch(`${OLLAMA_URL}/api/chat`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     signal,
     body: JSON.stringify({
-      model: LOCAL_MODEL,
+      model: current,
       stream: true,
       options: { temperature: 0.8 },
       messages: [
@@ -73,10 +111,22 @@ export async function streamLocalReply({ system, messages, onText, signal }) {
         ...messages.map((m) => ({ role: m.role, content: typeof m.content === "string" ? m.content : textOf(m.content) })),
       ],
     }),
-  });
+    });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    current = null;
+    throw new LocalModelError(NOT_RUNNING);
+  }
+  if (res.status === 404 && !retried) {
+    // The model was removed or renamed since we picked it: pick again and retry once.
+    current = null;
+    return streamLocalReply(args, true);
+  }
   if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`Ollama returned ${res.status}: ${detail.slice(0, 200)}`);
+    let detail = await res.text().catch(() => "");
+    try { detail = JSON.parse(detail).error || detail; } catch {}
+    throw new LocalModelError(`Ollama couldn't run "${current}": ${detail.slice(0, 200)}` +
+      (/memory/i.test(detail) ? `  Try a smaller model:  ollama pull llama3.2   then start with:  npm run local -- --model llama3.2` : ""));
   }
 
   const filter = thinkFilter();
@@ -90,7 +140,7 @@ export async function streamLocalReply({ system, messages, onText, signal }) {
       buffer = buffer.slice(nl + 1);
       if (!line) continue;
       const data = JSON.parse(line);
-      if (data.error) throw new Error(`Ollama: ${data.error}`);
+      if (data.error) throw new LocalModelError(`Ollama: ${data.error}`);
       const piece = filter(data.message?.content || "");
       if (piece) { text += piece; onText(piece); }
     }
