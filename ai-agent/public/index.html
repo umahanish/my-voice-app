@@ -13,6 +13,7 @@
   .msg { margin: 10px 0; padding: 10px 14px; border-radius: 12px; max-width: 80%; }
   .user { background: #1f3b63; margin-left: auto; }
   .ai { background: #22262f; }
+  .leo { background: #3a2f1f; margin-left: auto; }
   .note { color: #9aa0aa; font-size: 13px; text-align: center; }
 </style>
 </head>
@@ -35,6 +36,7 @@
       const m = JSON.parse(e.data);
       if (m.type === "status") { status.textContent = m.text; add("note", m.text); }
       if (m.type === "user") { add("user", m.text); aiBubble = null; }
+      if (m.type === "speaker") { aiBubble = add(m.speaker ? "ai leo" : "ai", m.name + ": "); }
       if (m.type === "delta") { aiBubble ??= add("ai", ""); aiBubble.textContent += m.text; }
       if (m.type === "done") { if (m.interrupted && aiBubble) aiBubble.textContent += " (interrupted)"; aiBubble = null; }
     };

@@ -7,200 +7,415 @@
 <style>
   * { box-sizing: border-box; }
   body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #f6f7fb; color: #1b1d22; min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
-  main { width: 100%; max-width: 560px; padding: 24px 16px; flex: 1; display: flex; flex-direction: column; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  .sub { color: #6a6f7a; font-size: 14px; margin: 0 0 16px; }
-  #talk { width: 140px; height: 140px; border-radius: 50%; border: 0; margin: 12px auto; display: block; font-size: 44px; cursor: pointer; background: #2f6fed; color: #fff; box-shadow: 0 6px 20px rgba(47,111,237,.35); transition: transform .1s, background .2s; }
+  main { width: 100%; max-width: 980px; padding: 20px 16px; flex: 1; display: flex; flex-direction: column; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .tabs { display: flex; gap: 6px; background: #e8eaf0; padding: 4px; border-radius: 12px; margin-bottom: 16px; }
+  .tabs button { flex: 1; border: 0; background: transparent; padding: 8px; border-radius: 9px; font: inherit; cursor: pointer; color: #4a4f5a; }
+  .tabs button.on { background: #fff; color: #1b1d22; box-shadow: 0 1px 3px rgba(0,0,0,.1); font-weight: 600; }
+  .sub { color: #6a6f7a; font-size: 14px; margin: 0 0 8px; }
+  #talk { width: 130px; height: 130px; border-radius: 50%; border: 0; margin: 8px auto; display: block; font-size: 42px; cursor: pointer; background: #2f6fed; color: #fff; box-shadow: 0 6px 20px rgba(47,111,237,.35); transition: transform .1s, background .2s; }
   #talk:active { transform: scale(.97); }
   #talk.live { background: #e5484d; box-shadow: 0 6px 20px rgba(229,72,77,.35); }
-  #state { text-align: center; color: #6a6f7a; min-height: 24px; }
+  .state { text-align: center; color: #6a6f7a; min-height: 24px; }
   #interim { text-align: center; color: #9aa0aa; font-style: italic; min-height: 24px; }
-  #log { flex: 1; overflow-y: auto; margin-top: 12px; }
+  .log { flex: 1; overflow-y: auto; margin-top: 4px; }
+  /* Two-column transcript: each speaker has their own column; top-to-bottom is the order things were said. */
+  .cols { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; align-content: start;
+          background: linear-gradient(#d9dce3, #d9dce3) center / 1px 100% no-repeat; padding-bottom: 8px; }
+  .cols .msg { max-width: 100%; margin: 6px 0; }
+  .cols .c0 { grid-column: 1; } .cols .c1 { grid-column: 2; }
+  .cols .err { grid-column: 1 / -1; }
+  .heads { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 12px; position: sticky; top: 0; }
+  .person { display: flex; gap: 10px; align-items: center; background: #fff; border: 1px solid #e3e5ea; border-radius: 14px; padding: 10px 12px; transition: box-shadow .2s, border-color .2s; }
+  .person .av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; flex: none; }
+  .person .who { font-weight: 600; }
+  .person .st { font-size: 13px; color: #6a6f7a; }
+  .person.talking { border-color: #2f6fed; box-shadow: 0 0 0 3px #2f6fed33; }
+  .person.talking .st { color: #2f6fed; font-weight: 600; }
+  .person.p1.talking { border-color: #d98a1c; box-shadow: 0 0 0 3px #d98a1c33; }
+  .person.p1.talking .st { color: #b46b06; }
+  .bars { display: inline-flex; gap: 2px; height: 12px; align-items: end; margin-left: 4px; vertical-align: middle; }
+  .bars i { width: 3px; background: currentColor; animation: bar .8s infinite ease-in-out; }
+  .bars i:nth-child(2) { animation-delay: .15s; } .bars i:nth-child(3) { animation-delay: .3s; }
+  @keyframes bar { 0%,100% { height: 3px; } 50% { height: 12px; } }
+  @media (max-width: 560px) { .cols, .heads { column-gap: 10px; gap: 10px; } .person .av { display: none; } .msg { padding: 8px 10px; font-size: 15px; } }
   .msg { margin: 8px 0; padding: 10px 14px; border-radius: 14px; max-width: 85%; }
-  .me { background: #2f6fed; color: #fff; margin-left: auto; }
-  .ai { background: #fff; border: 1px solid #e3e5ea; }
+  .msg b { display: block; font-size: 12px; opacity: .7; margin-bottom: 2px; }
+  .me { background: #2f6fed; color: #fff; }
+  .ai, .p0 { background: #fff; border: 1px solid #e3e5ea; }
+  .p1 { background: #fff4e5; border: 1px solid #f3dcb8; }
+  .speaking { outline: 2px solid #2f6fed55; }
   .err { color: #b4232a; text-align: center; font-size: 14px; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  .row input { flex: 1; padding: 9px 11px; border: 1px solid #d5d8de; border-radius: 8px; font: inherit; }
+  .row button, .big { padding: 9px 16px; border: 0; border-radius: 8px; background: #1b1d22; color: #fff; font: inherit; cursor: pointer; }
+  .big { display: block; margin: 12px auto 4px; padding: 12px 28px; font-size: 17px; border-radius: 999px; background: #2f6fed; }
+  .big.stop { background: #e5484d; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chips button { border: 1px solid #d5d8de; background: #fff; border-radius: 999px; padding: 4px 10px; font-size: 13px; cursor: pointer; }
   details { margin-top: 12px; font-size: 14px; color: #6a6f7a; }
   label { display: block; margin: 6px 0; }
-  input[type=text] { width: 100%; padding: 6px 8px; }
-  form { display: flex; gap: 8px; margin-top: 8px; }
-  form input { flex: 1; padding: 8px 10px; border: 1px solid #d5d8de; border-radius: 8px; }
-  form button { padding: 8px 14px; border: 0; border-radius: 8px; background: #1b1d22; color: #fff; }
+  select, details input[type=text] { width: 100%; padding: 6px 8px; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
   <h1>🎙️ Voice Caller</h1>
-  <p class="sub">Tap the button and talk. The AI agent answers out loud.</p>
+  <div class="tabs">
+    <button id="tabTalk" class="on">🗣️ Talk to the AI</button>
+    <button id="tabListen">🎧 Listen to two AIs</button>
+  </div>
 
-  <button id="talk" aria-label="Start talking">🎤</button>
-  <div id="state">Tap to start the conversation</div>
-  <div id="interim"></div>
+  <!-- Talk mode: you and the AI -->
+  <section id="talkView" style="display:flex;flex-direction:column;flex:1">
+    <p class="sub">Tap the mic and talk about anything. The AI answers out loud.</p>
+    <button id="talk" aria-label="Start talking">🎤</button>
+    <div class="state" id="talkState">Tap to start the conversation</div>
+    <div id="interim"></div>
+    <div class="heads">
+      <div class="person p0" id="headAI"><div class="av" style="background:#e8eefc">🤖</div><div><div class="who">AI</div><div class="st">Waiting</div></div></div>
+      <div class="person" id="headYou"><div class="av" style="background:#2f6fed22">🧑</div><div><div class="who">You</div><div class="st">Mic off</div></div></div>
+    </div>
+    <div class="log cols" id="talkLog"></div>
+    <form class="row" id="typeForm"><input id="typeBox" placeholder="…or type a message" autocomplete="off"><button>Send</button></form>
+  </section>
 
-  <div id="log"></div>
-
-  <form id="typeForm"><input id="typeBox" placeholder="…or type a message" autocomplete="off"><button>Send</button></form>
+  <!-- Listen mode: Maya and Leo talk to each other -->
+  <section id="listenView" hidden style="flex-direction:column;flex:1">
+    <p class="sub">Pick a topic and listen to Maya and Leo talk it through, each in their own voice.</p>
+    <div class="row"><input id="topic" value="AI 2027: the forecast that superhuman AI could arrive by 2027"></div>
+    <div class="chips" id="chips"></div>
+    <button class="big" id="duoBtn">▶ Start listening</button>
+    <div class="state" id="duoState"></div>
+    <div class="heads">
+      <div class="person p0" id="head0"><div class="av" style="background:#e8eefc">👩‍🔬</div><div><div class="who">Maya</div><div class="st">Tech researcher · upbeat</div></div></div>
+      <div class="person p1" id="head1"><div class="av" style="background:#fff4e5">👨‍🏫</div><div><div class="who">Leo</div><div class="st">History teacher · skeptic</div></div></div>
+    </div>
+    <div class="log cols" id="duoLog"></div>
+  </section>
 
   <details>
     <summary>Settings</summary>
     <label>Agent address <input type="text" id="agentUrl"></label>
-    <label><input type="checkbox" id="bargeIn"> Let me interrupt the AI while it talks (use headphones, or it may hear itself)</label>
-    <label>Voice <select id="voice"></select></label>
+    <label>AI voice (Talk mode and Maya) <select id="voice0"></select></label>
+    <label>Leo's voice <select id="voice1"></select></label>
+    <label>Speaking speed <input type="range" id="rate" min="0.8" max="1.3" step="0.05"></label>
+    <label><input type="checkbox" id="bargeIn"> Talk mode: let me interrupt the AI while it talks (use headphones, or it may hear itself)</label>
   </details>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const talkBtn = $("talk"), stateEl = $("state"), interimEl = $("interim"), logEl = $("log");
 
-// ---------- Settings ----------
+// ============ Settings ============
 const defaultAgent = `${location.protocol === "https:" ? "wss" : "ws"}://${location.hostname}:3001/talk`;
 $("agentUrl").value = localStorage.agentUrl || defaultAgent;
 $("agentUrl").onchange = (e) => { localStorage.agentUrl = e.target.value; connect(); };
 $("bargeIn").checked = localStorage.bargeIn === "1";
 $("bargeIn").onchange = (e) => { localStorage.bargeIn = e.target.checked ? "1" : "0"; };
+$("rate").value = localStorage.rate || "1.05";
+$("rate").onchange = (e) => { localStorage.rate = e.target.value; };
 
+// Prefer the most natural-sounding voices the device has.
+const QUALITY = /natural|neural|premium|enhanced|siri|google|online/i;
+const FEMALE = /samantha|ava|allison|susan|zira|aria|jenny|michelle|sonia|libby|natasha|female|karen|moira|tessa|victoria|serena|fiona|google us english/i;
+const MALE = /daniel|alex|aaron|fred|guy|ryan|davis|tony|christopher|eric|male|thomas|oliver|arthur|rishi|tom|google uk english male/i;
+function voiceList() {
+  const lang = (navigator.language || "en").slice(0, 2);
+  return speechSynthesis.getVoices().filter(v => v.lang.startsWith(lang) || v.lang.startsWith("en"));
+}
+function pickDefault(voices, gender) {
+  const score = (v) => (QUALITY.test(v.name) ? 4 : 0) + (gender.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
+  return [...voices].sort((a, b) => score(b) - score(a))[0];
+}
 function loadVoices() {
-  const voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith(navigator.language.slice(0, 2)) || v.lang.startsWith("en"));
-  $("voice").innerHTML = voices.map(v => `<option value="${v.name}">${v.name} (${v.lang})</option>`).join("");
-  if (localStorage.voice) $("voice").value = localStorage.voice;
+  const voices = voiceList(); if (!voices.length) return;
+  for (const [i, gender] of [[0, FEMALE], [1, MALE]]) {
+    const sel = $("voice" + i);
+    sel.innerHTML = voices.map(v => `<option value="${v.name}">${v.name} (${v.lang})</option>`).join("");
+    const saved = localStorage["voice" + i];
+    sel.value = saved && voices.some(v => v.name === saved) ? saved : pickDefault(voices, gender)?.name;
+    sel.onchange = (e) => { localStorage["voice" + i] = e.target.value; };
+  }
 }
 speechSynthesis.onvoiceschanged = loadVoices; loadVoices();
-$("voice").onchange = (e) => { localStorage.voice = e.target.value; };
 
-// ---------- Chat log ----------
-function addMsg(cls, text) {
-  const el = document.createElement("div");
-  el.className = "msg " + cls; el.textContent = text;
-  logEl.appendChild(el); logEl.scrollTop = logEl.scrollHeight;
-  return el;
-}
-const setState = (t) => { stateEl.textContent = t; };
-
-// ---------- Connection to the AI agent app ----------
-let ws, turnId = 0, aiBubble = null, pendingText = "";
-function connect() {
-  ws?.close();
-  ws = new WebSocket($("agentUrl").value);
-  ws.onopen = () => setState(active ? "Listening…" : "Connected. Tap to start the conversation");
-  ws.onclose = () => { setState("Agent offline — retrying…"); setTimeout(() => ws.readyState === 3 && connect(), 2000); };
-  ws.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    if (m.id !== turnId) return; // an old, interrupted reply
-    if (m.type === "delta") {
-      aiBubble ??= addMsg("ai", "");
-      aiBubble.textContent += m.text; logEl.scrollTop = logEl.scrollHeight;
-      pendingText += m.text;
-      flushSentences(false);
-    } else if (m.type === "done") {
-      flushSentences(true);
-      aiBubble = null;
-      waitingForReply = false; maybeResumeListening();
-    } else if (m.type === "error") {
-      addMsg("err", m.text); speak(m.text);
-      waitingForReply = false; maybeResumeListening();
-    }
-  };
-}
-
-function sendUtterance(text) {
-  if (!text.trim()) return;
-  if (ws?.readyState !== 1) { addMsg("err", "Not connected to the AI agent."); return; }
-  stopSpeaking();
-  turnId++; aiBubble = null; pendingText = "";
-  addMsg("me", text);
-  ws.send(JSON.stringify({ type: "utterance", id: turnId, text }));
-  waitingForReply = true;
-  setState("Thinking…");
-}
-
-// ---------- Text-to-speech: speak each sentence as soon as it arrives ----------
-let speakingCount = 0, waitingForReply = false;
-function flushSentences(all) {
-  const re = /[^.!?…\n]+[.!?…]+["')\]]*\s+|[^\n]+\n/g;
-  let m, last = 0;
-  while ((m = re.exec(pendingText))) { speak(m[0]); last = re.lastIndex; }
-  pendingText = pendingText.slice(last);
-  if (all && pendingText.trim()) { speak(pendingText); pendingText = ""; }
-}
-function speak(text) {
-  text = text.trim(); if (!text) return;
+// ============ Speaking ============
+// Clean up anything that would sound odd read aloud.
+const forSpeech = (t) => t.replace(/https?:\/\/\S+/g, "").replace(/\[\d+\]/g, "").replace(/[*_#`>|]/g, "").replace(/\s+/g, " ").trim();
+let speakingCount = 0;
+// who: 0 = Maya / Talk-mode AI, 1 = Leo. Returns the utterance (or null).
+function speak(text, who = 0) {
+  text = forSpeech(text); if (!text) return null;
   const u = new SpeechSynthesisUtterance(text);
-  const voice = speechSynthesis.getVoices().find(v => v.name === $("voice").value);
+  const name = $("voice" + who).value;
+  const voice = speechSynthesis.getVoices().find(v => v.name === name);
   if (voice) u.voice = voice;
+  u.rate = Number($("rate").value) || 1;
+  // If both people ended up with the same voice, change the pitch so they still sound different.
+  if ($("voice0").value === $("voice1").value) u.pitch = who ? 0.85 : 1.15;
   speakingCount++;
-  if (!$("bargeIn").checked) pauseListening(); // don't let the mic hear the AI
-  setState("AI is speaking…");
-  u.onend = u.onerror = () => { speakingCount = Math.max(0, speakingCount - 1); maybeResumeListening(); };
+  u.addEventListener("end", () => { u.ended = true; speakingCount = Math.max(0, speakingCount - 1); onSpeechChange(); });
+  u.addEventListener("error", () => { u.ended = true; speakingCount = Math.max(0, speakingCount - 1); onSpeechChange(); });
   speechSynthesis.speak(u);
+  onSpeechChange();
+  return u;
 }
 function stopSpeaking() { speakingCount = 0; speechSynthesis.cancel(); }
 
-// ---------- Speech recognition (the user's voice) ----------
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, active = false, listening = false;
+// Splits streamed text into whole sentences so each can be spoken as soon as it's complete.
+function sentenceSplitter(onSentence) {
+  let buf = "";
+  const re = /[^.!?…\n]+[.!?…]+["'”’)\]]*\s+|[^\n]+\n/g;
+  return {
+    push(t) {
+      buf += t; let m, last = 0; re.lastIndex = 0;
+      while ((m = re.exec(buf))) { onSentence(m[0]); last = re.lastIndex; }
+      buf = buf.slice(last);
+    },
+    flush() { if (buf.trim()) onSentence(buf); buf = ""; },
+  };
+}
 
+// col: 0 = left column, 1 = right column. Each message gets its own row, so reading top to bottom follows the conversation.
+const rows = {};
+function addMsg(log, cls, text, label, col) {
+  const el = document.createElement("div");
+  el.className = "msg " + cls + (col != null ? " c" + col : "");
+  rows[log] = (rows[log] || 0) + 1;
+  el.style.gridRow = String(rows[log]);
+  if (label) { const b = document.createElement("b"); b.textContent = label; el.appendChild(b); }
+  const span = document.createElement("span"); span.textContent = text; el.appendChild(span);
+  el.body = span;
+  $(log).appendChild(el); $(log).scrollTop = $(log).scrollHeight;
+  return el;
+}
+
+// ============ Connection to the AI agent ============
+let ws, turnId = 0;
+function connect() {
+  ws?.close();
+  ws = new WebSocket($("agentUrl").value);
+  ws.onopen = () => { if (!talkActive) $("talkState").textContent = "Connected. Tap to start the conversation"; };
+  ws.onclose = () => {
+    $("talkState").textContent = "Agent offline — retrying…";
+    if (duo.running) $("duoState").textContent = "Agent offline — retrying…";
+    setTimeout(() => ws.readyState === 3 && connect(), 2000);
+  };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id !== turnId) return; // an old, interrupted reply
+    (mode === "listen" ? duoMessage : talkMessage)(m);
+  };
+}
+const send = (obj) => { if (ws?.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } return false; };
+
+// ============ Tabs ============
+let mode = "talk";
+function setMode(m) {
+  if (m === mode) return;
+  if (mode === "talk") stopTalk(); else stopDuo();
+  mode = m;
+  $("tabTalk").classList.toggle("on", m === "talk"); $("tabListen").classList.toggle("on", m === "listen");
+  $("talkView").hidden = m !== "talk"; $("listenView").hidden = m !== "listen";
+  $("talkView").style.display = m === "talk" ? "flex" : "none";
+  $("listenView").style.display = m === "listen" ? "flex" : "none";
+}
+$("tabTalk").onclick = () => setMode("talk");
+$("tabListen").onclick = () => setMode("listen");
+
+function onSpeechChange() { if (mode === "talk") talkSpeechChanged(); else duoPump(); }
+
+// ===================================================================
+// TALK MODE: you speak, the AI answers
+// ===================================================================
+let talkActive = false, listening = false, waitingForReply = false, aiBubble = null, talkSplit = null;
+const BARS = ' <span class="bars"><i></i><i></i><i></i></span>';
+function setHead(id, text, talking) {
+  $(id).classList.toggle("talking", !!talking);
+  $(id).querySelector(".st").innerHTML = text + (talking ? BARS : "");
+}
+const setTalkState = (t) => {
+  $("talkState").textContent = t;
+  setHead("headAI", t === "AI is speaking…" ? "Talking" : t === "Thinking…" ? "Thinking…" : t === "Looking that up…" ? "Searching the web…" : "Listening", t === "AI is speaking…");
+  setHead("headYou", !talkActive ? "Mic off" : t === "Listening…" ? "Your turn" : "Mic on", t === "Listening…");
+};
+
+function sendUtterance(text) {
+  if (!text.trim()) return;
+  if (ws?.readyState !== 1) { addMsg("talkLog", "err", "Not connected to the AI agent."); return; }
+  stopSpeaking();
+  turnId++; aiBubble = null;
+  talkSplit = sentenceSplitter((s) => speak(s, 0));
+  addMsg("talkLog", "me", text, "You", 1);
+  send({ type: "utterance", id: turnId, text });
+  waitingForReply = true;
+  setTalkState("Thinking…");
+}
+
+function talkMessage(m) {
+  if (m.type === "delta") {
+    aiBubble ??= addMsg("talkLog", "ai", "", "AI", 0);
+    aiBubble.body.textContent += m.text; $("talkLog").scrollTop = $("talkLog").scrollHeight;
+    talkSplit.push(m.text);
+  } else if (m.type === "searching") {
+    if (!speakingCount) setTalkState("Looking that up…");
+  } else if (m.type === "done") {
+    talkSplit.flush(); aiBubble = null;
+    waitingForReply = false; talkSpeechChanged();
+  } else if (m.type === "error") {
+    addMsg("talkLog", "err", m.text); speak(m.text, 0);
+    waitingForReply = false; talkSpeechChanged();
+  }
+}
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
 if (!SR) {
-  talkBtn.disabled = true;
-  setState("This browser has no speech recognition. Use Chrome, Edge or Safari — or type below.");
+  $("talk").disabled = true;
+  setTalkState("This browser has no speech recognition. Use Chrome, Edge or Safari, or type below.");
 } else {
   rec = new SR();
-  rec.continuous = true;
-  rec.interimResults = true;
+  rec.continuous = true; rec.interimResults = true;
   rec.lang = navigator.language || "en-US";
-
   rec.onresult = (e) => {
     let interim = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
-      if (r.isFinal) { interimEl.textContent = ""; sendUtterance(r[0].transcript); }
+      if (r.isFinal) { $("interim").textContent = ""; sendUtterance(r[0].transcript); }
       else interim += r[0].transcript;
     }
     if (interim) {
-      interimEl.textContent = interim;
-      // Barge-in: the user started talking while the AI was speaking.
-      if (speakingCount > 0 || waitingForReply) {
-        stopSpeaking();
-        if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "interrupt" }));
+      $("interim").textContent = interim;
+      if (speakingCount > 0 || waitingForReply) { // barge-in
+        stopSpeaking(); send({ type: "interrupt" });
         turnId++; waitingForReply = false;
       }
     }
   };
   rec.onstart = () => { listening = true; };
-  rec.onend = () => { listening = false; maybeResumeListening(); }; // browsers stop after silence; restart
+  rec.onend = () => { listening = false; talkSpeechChanged(); }; // browsers stop after silence; restart
   rec.onerror = (e) => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-      active = false; updateButton();
-      setState("Microphone permission was denied.");
+      talkActive = false; updateTalkButton(); setTalkState("Microphone permission was denied.");
     }
   };
 }
-
 function startListening() { if (rec && !listening) { try { rec.start(); } catch {} } }
 function pauseListening() { if (rec && listening) rec.abort(); }
-function maybeResumeListening() {
-  if (!active) {
-    if (!speakingCount && !waitingForReply) setState("Tap the mic to talk, or type below");
+
+function talkSpeechChanged() {
+  const aiBusy = speakingCount > 0;
+  if (aiBusy) setTalkState("AI is speaking…");
+  if (!talkActive) {
+    if (!aiBusy && !waitingForReply) setTalkState("Tap the mic to talk, or type below");
     return;
   }
-  const aiBusy = speakingCount > 0 || speechSynthesis.speaking;
-  if (aiBusy && !$("bargeIn").checked) return;
-  if (!aiBusy && !waitingForReply) setState("Listening…");
+  if (aiBusy && !$("bargeIn").checked) { pauseListening(); return; } // don't let the mic hear the AI
+  if (!aiBusy && !waitingForReply) setTalkState("Listening…");
   startListening();
 }
-function updateButton() {
-  talkBtn.classList.toggle("live", active);
-  talkBtn.textContent = active ? "■" : "🎤";
-  talkBtn.setAttribute("aria-label", active ? "Stop talking" : "Start talking");
+function updateTalkButton() {
+  $("talk").classList.toggle("live", talkActive);
+  $("talk").textContent = talkActive ? "■" : "🎤";
+  $("talk").setAttribute("aria-label", talkActive ? "Stop talking" : "Start talking");
+}
+function stopTalk() {
+  talkActive = false; updateTalkButton(); pauseListening(); stopSpeaking();
+  $("interim").textContent = ""; setTalkState("Paused. Tap to talk again");
+}
+$("talk").onclick = () => {
+  if (talkActive) return stopTalk();
+  talkActive = true; updateTalkButton();
+  speechSynthesis.speak(new SpeechSynthesisUtterance("")); // unlocks audio on iOS
+  talkSpeechChanged();
+};
+$("typeForm").onsubmit = (e) => { e.preventDefault(); sendUtterance($("typeBox").value); $("typeBox").value = ""; };
+
+// ===================================================================
+// LISTEN MODE: Maya and Leo talk to each other
+// ===================================================================
+const NAMES = ["Maya", "Leo"];
+const TOPICS = ["AI 2027: the forecast that superhuman AI could arrive by 2027", "Will AI take our jobs?", "Is there life on other planets?", "The best way to learn a new language", "Should we move to a four-day work week?"];
+$("chips").innerHTML = TOPICS.map(t => `<button type="button">${t}</button>`).join("");
+$("chips").onclick = (e) => { if (e.target.tagName === "BUTTON") $("topic").value = e.target.textContent; };
+
+const duo = {
+  running: false,
+  lines: [],          // [{speaker, text}] finished turns, sent back to the agent each time
+  inFlight: null,     // the turn being written right now: {speaker, text, bubble, split, lastU}
+  unspoken: [],       // finished turns whose voice hasn't finished yet
+};
+const setDuoState = (t) => { $("duoState").textContent = t; };
+
+function duoMessage(m) {
+  const t = duo.inFlight; if (!t) return;
+  if (m.type === "duo_speaker") {
+    t.speaker = m.speaker;
+    t.bubble = addMsg("duoLog", "p" + m.speaker, "", m.name, m.speaker);
+    t.split = sentenceSplitter((s) => { const u = speak(s, t.speaker); if (u) { t.lastU = u; u.addEventListener("start", () => highlight(t.bubble)); } });
+    if (!speakingCount) { setDuoState(`${m.name} is thinking…`); setHead("head" + m.speaker, "Thinking…"); }
+  } else if (m.type === "delta" && t.split) {
+    t.text += m.text; t.bubble.body.textContent += m.text;
+    $("duoLog").scrollTop = $("duoLog").scrollHeight;
+    t.split.push(m.text);
+  } else if (m.type === "searching") {
+    if (!speakingCount) { setDuoState(`${NAMES[t.speaker]} is checking the web…`); setHead("head" + t.speaker, "Checking the web…"); }
+  } else if (m.type === "done") {
+    t.split?.flush();
+    if (t.text.trim()) { duo.lines.push({ speaker: t.speaker, text: t.text.trim() }); duo.unspoken.push(t); }
+    duo.inFlight = null;
+    duoPump();
+  } else if (m.type === "error") {
+    addMsg("duoLog", "err", m.text);
+    duo.inFlight = null; stopDuo("Stopped because of an error.");
+  }
 }
 
-talkBtn.onclick = () => {
-  active = !active; updateButton();
-  if (active) { speechSynthesis.speak(new SpeechSynthesisUtterance("")); /* unlock audio on iOS */ maybeResumeListening(); }
-  else { pauseListening(); stopSpeaking(); interimEl.textContent = ""; setState("Paused. Tap to talk again"); }
-};
+function highlight(bubble) {
+  document.querySelectorAll("#duoLog .speaking").forEach(el => el.classList.remove("speaking"));
+  bubble.classList.add("speaking");
+  const who = bubble.classList.contains("p1") ? 1 : 0;
+  setDuoState(`${NAMES[who]} is talking…`);
+  setHead("head" + who, "Talking", true);
+  setHead("head" + (1 - who), "Listening");
+}
 
-$("typeForm").onsubmit = (e) => { e.preventDefault(); sendUtterance($("typeBox").value); $("typeBox").value = ""; };
+// Ask for the next turn while the current one is being spoken, but never more than one turn ahead,
+// so the voices are never far behind the text.
+function duoPump() {
+  if (!duo.running) return;
+  duo.unspoken = duo.unspoken.filter(t => t.lastU && !t.lastU.ended);
+  if (duo.inFlight || duo.unspoken.length > 1) return;
+  if (duo.lines.length >= 40) return stopDuo("That's a wrap. Press Start to keep them talking.");
+  turnId++;
+  duo.inFlight = { speaker: null, text: "", bubble: null, split: null, lastU: null };
+  if (!send({ type: "duo_next", id: turnId, topic: $("topic").value, lines: duo.lines })) {
+    duo.inFlight = null; stopDuo("Not connected to the AI agent.");
+  }
+}
+
+function startDuo() {
+  if (!$("topic").value.trim()) { $("topic").focus(); return; }
+  // A new topic starts a new conversation; the same topic carries on where it left off.
+  if (duo.topic !== $("topic").value) { duo.lines = []; $("duoLog").innerHTML = ""; rows.duoLog = 0; duo.topic = $("topic").value; }
+  duo.running = true; duo.unspoken = [];
+  speechSynthesis.speak(new SpeechSynthesisUtterance("")); // unlocks audio on iOS
+  $("duoBtn").textContent = "■ Stop"; $("duoBtn").classList.add("stop");
+  setDuoState("Starting…");
+  duoPump();
+}
+function stopDuo(why = "Stopped. Press Start to carry on.") {
+  if (duo.inFlight) send({ type: "interrupt" });
+  turnId++; duo.inFlight = null; duo.running = false; duo.unspoken = [];
+  stopSpeaking();
+  document.querySelectorAll("#duoLog .speaking").forEach(el => el.classList.remove("speaking"));
+  setHead("head0", "Tech researcher · upbeat"); setHead("head1", "History teacher · skeptic");
+  $("duoBtn").textContent = "▶ Start listening"; $("duoBtn").classList.remove("stop");
+  setDuoState(why);
+}
+$("duoBtn").onclick = () => (duo.running ? stopDuo() : startDuo());
 
 connect();
 </script>

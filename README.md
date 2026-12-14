@@ -1,11 +1,16 @@
 # My Voice App: talk to an AI out loud
 
-Two small web apps that work together so you can hold a spoken conversation with an AI:
+Two small web apps that work together, with two ways to use them:
+
+- **🗣️ Talk to the AI:** have a spoken conversation with an AI that sounds like a friend on the phone.
+- **🎧 Listen to two AIs:** pick a topic (like *AI 2027*) and listen while two AI personas, **Maya** and **Leo**, talk it through, each in their own voice. Their transcript appears side by side in two columns.
+
+The two apps:
 
 | App | Folder | Port | Role |
 |---|---|---|---|
-| **Voice Caller** | `caller/` | 3000 | The page you talk to. It listens to your voice, sends what you said to the agent, and speaks the agent's reply. |
-| **AI Voice Agent** | `ai-agent/` | 3001 | A Node server that remembers the conversation and asks Claude (`claude-opus-5-5`) for each reply. Its own page is a live transcript of the call. |
+| **Voice Caller** | `caller/` | 3000 | The page you use. In Talk mode it listens to your voice and speaks the AI's reply. In Listen mode it plays Maya and Leo's conversation in two voices and shows each one's transcript in its own column. |
+| **AI Voice Agent** | `ai-agent/` | 3001 | A Node server that asks Claude (`claude-opus-5-5`) for each reply, with prompts written to sound like natural speech and web search for recent topics. Its own page is a live transcript. |
 
 Speech recognition and the spoken voice both run **in your browser**. Only text travels between the apps and Claude.
 
@@ -110,6 +115,46 @@ sequenceDiagram
 
 Without that setting, the mic is paused while the AI speaks so it can't hear (and answer) itself.
 
+### Listen mode: two AIs talking
+
+Maya and Leo are the same Claude model with two different personalities and prompts. Each one sees the other's lines as "the other person", so they react to each other like a real conversation. The caller asks for the next line while the current one is still being spoken, so there's hardly any gap between speakers.
+
+```mermaid
+sequenceDiagram
+    actor U as 🧑 You (listening)
+    participant C as 🎙️ Voice Caller
+    participant A as 🤖 AI Voice Agent
+    participant AI as 🧠 Claude API
+
+    U->>C: Pick a topic (e.g. "AI 2027") and press ▶
+    C->>A: duo_next (topic, transcript so far: empty)
+    A->>AI: As Maya: "open the conversation"
+    AI-->>A: Maya's line, streamed
+    A-->>C: duo_speaker Maya, then the text
+    Note over C: Left column: Maya's bubble<br/>Spoken in Maya's voice
+    C-->>U: 🔊 Maya talks
+    C->>A: duo_next (transcript now has Maya's line)
+    A->>AI: As Leo: "Maya just said…"
+    AI-->>A: Leo's reply, streamed
+    A-->>C: duo_speaker Leo, then the text
+    Note over C: Right column: Leo's bubble<br/>Spoken in Leo's voice once Maya finishes
+    C-->>U: 🔊 Leo talks
+    Note over C,AI: …and so on, until you press ■ (or after 40 lines)
+```
+
+What the Listen screen looks like (example lines):
+
+```
+┌──────────────── 👩‍🔬 Maya ────────────────┬──────────────── 👨‍🏫 Leo ─────────────────┐
+│ So, AI 2027. Have you read it? The idea  │                                          │
+│ is superhuman coders by early 2027…      │                                          │
+│                                          │ I have. Honestly, it reads like a        │
+│                                          │ thriller. But how do we actually know…   │
+│ Fair! They do say it's one scenario,     │                                          │
+│ not a prediction carved in stone…        │                                          │
+└──────────────────────────────────────────┴──────────────────────────────────────────┘
+```
+
 ### What the Voice Caller is doing at any moment
 
 ```mermaid
@@ -147,9 +192,10 @@ cd my-voice-app/caller
 npm start                   # → http://localhost:3000
 ```
 
-1. Open **http://localhost:3000**, tap the 🎤 button and allow microphone access.
-2. Talk. The AI answers out loud and then listens again.
-3. Optional: open **http://localhost:3001** in another tab to watch the transcript from the agent's side.
+1. Open **http://localhost:3000**.
+2. **Talk mode:** tap 🎤, allow microphone access, and talk. The AI answers out loud and then listens again.
+3. **Listen mode:** choose the 🎧 tab, pick or type a topic, and press ▶ Start listening.
+4. Optional: open **http://localhost:3001** in another tab to watch the transcript from the agent's side.
 
 Getting a Claude API key: sign in with `ant auth login`, or create a key at https://platform.claude.com and set `ANTHROPIC_API_KEY`.
 
@@ -157,10 +203,13 @@ Getting a Claude API key: sign in with `ant auth login`, or create a key at http
 
 ## Features
 
+- **Sounds human:** the prompts ask for short, natural turns with contractions, reactions, opinions and follow-up questions, and no lists or markdown, because everything is read aloud.
+- **Any topic, even recent ones:** Claude can use web search when a topic depends on recent events or details it isn't sure about (for example *AI 2027*), and today's date is included in every request.
+- **Two-AI conversations:** Listen mode has Maya (an upbeat tech researcher) and Leo (a skeptical history teacher) talk about any topic, with a different voice for each and a column each for their transcript.
 - **Hands-free conversation:** the mic turns itself back on after every reply.
 - **Fast replies:** each sentence is spoken as soon as it arrives, while Claude is still writing the rest. The agent uses `effort: "low"` for quick turns.
 - **Interrupting:** talk over the AI to stop it (Settings → Let me interrupt; use headphones).
-- **Voice choice:** pick any voice installed on your device (Settings → Voice).
+- **Voice choice:** the most natural-sounding voices on your device are picked automatically, one for Maya and one for Leo; change them and the speaking speed in Settings.
 - **Typing fallback:** a text box for when you can't talk.
 - **Live transcript:** the agent's dashboard shows every message as it happens.
 - **Refusal fallback:** if Claude declines a request, the API automatically retries it on a fallback model (`fallbacks: "default"`).
@@ -188,7 +237,10 @@ The caller connects to `ws://<agent-host>:3001/talk` and they exchange JSON:
 | Direction | Message | Meaning |
 |---|---|---|
 | Caller → Agent | `{"type":"utterance","id":3,"text":"…"}` | Something you said (`id` numbers each turn) |
-| Caller → Agent | `{"type":"interrupt"}` | You talked over the AI; cancel the current reply |
+| Caller → Agent | `{"type":"interrupt"}` | You talked over the AI (or pressed Stop); cancel the current reply |
+| Caller → Agent | `{"type":"duo_next","id":7,"topic":"…","lines":[{"speaker":0,"text":"…"}]}` | Listen mode: write the next line. Whoever didn't speak last (0 = Maya, 1 = Leo) talks next |
+| Agent → Caller | `{"type":"duo_speaker","id":7,"speaker":1,"name":"Leo"}` | Listen mode: who is about to talk |
+| Agent → Caller | `{"type":"searching","id":3}` | The AI is looking something up on the web |
 | Agent → Caller | `{"type":"delta","id":3,"text":"…"}` | The next piece of the AI's reply |
 | Agent → Caller | `{"type":"done","id":3}` | The reply is finished (`"interrupted":true` if cut off) |
 | Agent → Caller | `{"type":"error","id":3,"text":"…"}` | Something went wrong; the caller speaks this message |
@@ -201,7 +253,11 @@ The dashboard connects with `?role=watch` and only receives a copy of the conver
 
 | What | Where |
 |---|---|
-| The AI's personality and speaking style | `SYSTEM_PROMPT` in `ai-agent/server.js` |
+| The AI's personality and speaking style (Talk mode) | `TALK_PROMPT` in `ai-agent/server.js` |
+| Maya and Leo's names and personalities | `PERSONAS` in `ai-agent/server.js` |
+| Rules for sounding natural when spoken | `VOICE_RULES` in `ai-agent/server.js` |
+| Topic suggestions in Listen mode | `TOPICS` in `caller/public/index.html` |
+| Turn off web search | Remove `tools: TOOLS` in `ai-agent/server.js` |
 | Which Claude model / how hard it thinks | `model` and `output_config.effort` in `ai-agent/server.js` |
 | Turn off the refusal fallback | Remove the `betas` and `fallbacks` lines in `ai-agent/server.js` |
 | Ports | `PORT=4000 npm start` (then update the agent address in the caller's Settings) |
@@ -220,3 +276,5 @@ Browsers only allow the microphone on `https://` pages or `localhost`. To use a 
 | The mic button is greyed out | Your browser has no speech recognition. Use Chrome, Edge or Safari, or type. |
 | "Microphone permission was denied" | Allow the microphone in the browser's site settings and reload. |
 | The AI keeps answering itself | Turn off "Let me interrupt", or use headphones. |
+| Maya and Leo sound the same | Your device has only one voice for your language. They still get different pitches; install more voices in your system's speech settings, or pick them in Settings. |
+| A pause before some replies | The AI is searching the web; the status says so. |
