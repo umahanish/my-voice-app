@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Caller</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #f6f7fb; color: #1b1d22; min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+  main { width: 100%; max-width: 560px; padding: 24px 16px; flex: 1; display: flex; flex-direction: column; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #6a6f7a; font-size: 14px; margin: 0 0 16px; }
+  #talk { width: 140px; height: 140px; border-radius: 50%; border: 0; margin: 12px auto; display: block; font-size: 44px; cursor: pointer; background: #2f6fed; color: #fff; box-shadow: 0 6px 20px rgba(47,111,237,.35); transition: transform .1s, background .2s; }
+  #talk:active { transform: scale(.97); }
+  #talk.live { background: #e5484d; box-shadow: 0 6px 20px rgba(229,72,77,.35); }
+  #state { text-align: center; color: #6a6f7a; min-height: 24px; }
+  #interim { text-align: center; color: #9aa0aa; font-style: italic; min-height: 24px; }
+  #log { flex: 1; overflow-y: auto; margin-top: 12px; }
+  .msg { margin: 8px 0; padding: 10px 14px; border-radius: 14px; max-width: 85%; }
+  .me { background: #2f6fed; color: #fff; margin-left: auto; }
+  .ai { background: #fff; border: 1px solid #e3e5ea; }
+  .err { color: #b4232a; text-align: center; font-size: 14px; }
+  details { margin-top: 12px; font-size: 14px; color: #6a6f7a; }
+  label { display: block; margin: 6px 0; }
+  input[type=text] { width: 100%; padding: 6px 8px; }
+  form { display: flex; gap: 8px; margin-top: 8px; }
+  form input { flex: 1; padding: 8px 10px; border: 1px solid #d5d8de; border-radius: 8px; }
+  form button { padding: 8px 14px; border: 0; border-radius: 8px; background: #1b1d22; color: #fff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎙️ Voice Caller</h1>
+  <p class="sub">Tap the button and talk. The AI agent answers out loud.</p>
+
+  <button id="talk" aria-label="Start talking">🎤</button>
+  <div id="state">Tap to start the conversation</div>
+  <div id="interim"></div>
+
+  <div id="log"></div>
+
+  <form id="typeForm"><input id="typeBox" placeholder="…or type a message" autocomplete="off"><button>Send</button></form>
+
+  <details>
+    <summary>Settings</summary>
+    <label>Agent address <input type="text" id="agentUrl"></label>
+    <label><input type="checkbox" id="bargeIn"> Let me interrupt the AI while it talks (use headphones, or it may hear itself)</label>
+    <label>Voice <select id="voice"></select></label>
+  </details>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const talkBtn = $("talk"), stateEl = $("state"), interimEl = $("interim"), logEl = $("log");
+
+// ---------- Settings ----------
+const defaultAgent = `${location.protocol === "https:" ? "wss" : "ws"}://${location.hostname}:3001/talk`;
+$("agentUrl").value = localStorage.agentUrl || defaultAgent;
+$("agentUrl").onchange = (e) => { localStorage.agentUrl = e.target.value; connect(); };
+$("bargeIn").checked = localStorage.bargeIn === "1";
+$("bargeIn").onchange = (e) => { localStorage.bargeIn = e.target.checked ? "1" : "0"; };
+
+function loadVoices() {
+  const voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith(navigator.language.slice(0, 2)) || v.lang.startsWith("en"));
+  $("voice").innerHTML = voices.map(v => `<option value="${v.name}">${v.name} (${v.lang})</option>`).join("");
+  if (localStorage.voice) $("voice").value = localStorage.voice;
+}
+speechSynthesis.onvoiceschanged = loadVoices; loadVoices();
+$("voice").onchange = (e) => { localStorage.voice = e.target.value; };
+
+// ---------- Chat log ----------
+function addMsg(cls, text) {
+  const el = document.createElement("div");
+  el.className = "msg " + cls; el.textContent = text;
+  logEl.appendChild(el); logEl.scrollTop = logEl.scrollHeight;
+  return el;
+}
+const setState = (t) => { stateEl.textContent = t; };
+
+// ---------- Connection to the AI agent app ----------
+let ws, turnId = 0, aiBubble = null, pendingText = "";
+function connect() {
+  ws?.close();
+  ws = new WebSocket($("agentUrl").value);
+  ws.onopen = () => setState(active ? "Listening…" : "Connected. Tap to start the conversation");
+  ws.onclose = () => { setState("Agent offline — retrying…"); setTimeout(() => ws.readyState === 3 && connect(), 2000); };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id !== turnId) return; // an old, interrupted reply
+    if (m.type === "delta") {
+      aiBubble ??= addMsg("ai", "");
+      aiBubble.textContent += m.text; logEl.scrollTop = logEl.scrollHeight;
+      pendingText += m.text;
+      flushSentences(false);
+    } else if (m.type === "done") {
+      flushSentences(true);
+      aiBubble = null;
+      waitingForReply = false; maybeResumeListening();
+    } else if (m.type === "error") {
+      addMsg("err", m.text); speak(m.text);
+      waitingForReply = false; maybeResumeListening();
+    }
+  };
+}
+
+function sendUtterance(text) {
+  if (!text.trim()) return;
+  if (ws?.readyState !== 1) { addMsg("err", "Not connected to the AI agent."); return; }
+  stopSpeaking();
+  turnId++; aiBubble = null; pendingText = "";
+  addMsg("me", text);
+  ws.send(JSON.stringify({ type: "utterance", id: turnId, text }));
+  waitingForReply = true;
+  setState("Thinking…");
+}
+
+// ---------- Text-to-speech: speak each sentence as soon as it arrives ----------
+let speakingCount = 0, waitingForReply = false;
+function flushSentences(all) {
+  const re = /[^.!?…\n]+[.!?…]+["')\]]*\s+|[^\n]+\n/g;
+  let m, last = 0;
+  while ((m = re.exec(pendingText))) { speak(m[0]); last = re.lastIndex; }
+  pendingText = pendingText.slice(last);
+  if (all && pendingText.trim()) { speak(pendingText); pendingText = ""; }
+}
+function speak(text) {
+  text = text.trim(); if (!text) return;
+  const u = new SpeechSynthesisUtterance(text);
+  const voice = speechSynthesis.getVoices().find(v => v.name === $("voice").value);
+  if (voice) u.voice = voice;
+  speakingCount++;
+  if (!$("bargeIn").checked) pauseListening(); // don't let the mic hear the AI
+  setState("AI is speaking…");
+  u.onend = u.onerror = () => { speakingCount = Math.max(0, speakingCount - 1); maybeResumeListening(); };
+  speechSynthesis.speak(u);
+}
+function stopSpeaking() { speakingCount = 0; speechSynthesis.cancel(); }
+
+// ---------- Speech recognition (the user's voice) ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, active = false, listening = false;
+
+if (!SR) {
+  talkBtn.disabled = true;
+  setState("This browser has no speech recognition. Use Chrome, Edge or Safari — or type below.");
+} else {
+  rec = new SR();
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.lang = navigator.language || "en-US";
+
+  rec.onresult = (e) => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) { interimEl.textContent = ""; sendUtterance(r[0].transcript); }
+      else interim += r[0].transcript;
+    }
+    if (interim) {
+      interimEl.textContent = interim;
+      // Barge-in: the user started talking while the AI was speaking.
+      if (speakingCount > 0 || waitingForReply) {
+        stopSpeaking();
+        if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "interrupt" }));
+        turnId++; waitingForReply = false;
+      }
+    }
+  };
+  rec.onstart = () => { listening = true; };
+  rec.onend = () => { listening = false; maybeResumeListening(); }; // browsers stop after silence; restart
+  rec.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      active = false; updateButton();
+      setState("Microphone permission was denied.");
+    }
+  };
+}
+
+function startListening() { if (rec && !listening) { try { rec.start(); } catch {} } }
+function pauseListening() { if (rec && listening) rec.abort(); }
+function maybeResumeListening() {
+  if (!active) {
+    if (!speakingCount && !waitingForReply) setState("Tap the mic to talk, or type below");
+    return;
+  }
+  const aiBusy = speakingCount > 0 || speechSynthesis.speaking;
+  if (aiBusy && !$("bargeIn").checked) return;
+  if (!aiBusy && !waitingForReply) setState("Listening…");
+  startListening();
+}
+function updateButton() {
+  talkBtn.classList.toggle("live", active);
+  talkBtn.textContent = active ? "■" : "🎤";
+  talkBtn.setAttribute("aria-label", active ? "Stop talking" : "Start talking");
+}
+
+talkBtn.onclick = () => {
+  active = !active; updateButton();
+  if (active) { speechSynthesis.speak(new SpeechSynthesisUtterance("")); /* unlock audio on iOS */ maybeResumeListening(); }
+  else { pauseListening(); stopSpeaking(); interimEl.textContent = ""; setState("Paused. Tap to talk again"); }
+};
+
+$("typeForm").onsubmit = (e) => { e.preventDefault(); sendUtterance($("typeBox").value); $("typeBox").value = ""; };
+
+connect();
+</script>
+</body>
+</html>
