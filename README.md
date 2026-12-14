@@ -9,8 +9,8 @@ The two apps:
 
 | App | Folder | Port | Role |
 |---|---|---|---|
-| **Voice Caller** | `caller/` | 3000 | The page you use. In Talk mode it listens to your voice and speaks the AI's reply. In Listen mode it plays Maya and Leo's conversation in two voices and shows each one's transcript in its own column. |
-| **AI Voice Agent** | `ai-agent/` | 3001 | A Node server that asks Claude (`claude-opus-5-5`) for each reply, with prompts written to sound like natural speech and web search for recent topics. Its own page is a live transcript. |
+| **Voice Caller** | `caller/` | 3001 (also 3000 on its own) | The page you use, on a laptop or a phone. In Talk mode it listens to your voice and speaks the AI's reply. In Listen mode it plays Maya and Leo's conversation in two voices and shows each one's transcript in its own column. |
+| **AI Voice Agent** | `ai-agent/` | 3001 | A Node server that asks Claude (`claude-opus-5-5`) for each reply, with prompts written to sound like natural speech and web search for recent topics. It also serves the Voice Caller page, so **one address** works for everything, and `/dashboard` shows a live transcript. |
 
 Speech recognition and the spoken voice both run **in your browser**. Only text travels between the apps and Claude.
 
@@ -37,7 +37,7 @@ flowchart LR
 flowchart LR
     You((🧑 You))
 
-    subgraph Caller["🎙️ Voice Caller · browser · port 3000"]
+    subgraph Caller["🎙️ Voice Caller · browser on laptop or phone"]
         direction TB
         Mic["🎤 Microphone"] --> STT["Speech recognition<br/>speech → text"]
         TTS["Speech synthesis<br/>text → speech"] --> Speaker["🔊 Speaker"]
@@ -173,31 +173,67 @@ stateDiagram-v2
 
 ---
 
-## Run it
+## Run it: laptop and phone
 
-You need **Node.js 18+** and **Chrome, Edge or Safari**. Firefox has no speech recognition, but you can still type.
+You need **Node.js 18+** on your computer, and **Chrome, Edge or Safari** (Firefox has no speech recognition, but you can still type and use Listen mode).
+
+### One-time setup
 
 ```bash
 git clone https://github.com/umahanish/my-voice-app
-cd my-voice-app
-
-# 1) Start the AI agent
-cd ai-agent
+cd my-voice-app/ai-agent
 npm install
 ant auth login              # or: export ANTHROPIC_API_KEY=sk-ant-...
-npm start                   # → http://localhost:3001
-
-# 2) Start the caller (in a second terminal)
-cd my-voice-app/caller
-npm start                   # → http://localhost:3000
 ```
 
-1. Open **http://localhost:3000**.
-2. **Talk mode:** tap 🎤, allow microphone access, and talk. The AI answers out loud and then listens again.
-3. **Listen mode:** choose the 🎧 tab, pick or type a topic, and press ▶ Start listening.
-4. Optional: open **http://localhost:3001** in another tab to watch the transcript from the agent's side.
-
 Getting a Claude API key: sign in with `ant auth login`, or create a key at https://platform.claude.com and set `ANTHROPIC_API_KEY`.
+
+### 💻 On your laptop
+
+```bash
+npm start
+```
+
+Open **http://localhost:3001**. Everything works there, the microphone included.
+
+### 📱 On your phone (and laptop at the same time)
+
+```bash
+npm run phone
+```
+
+This starts the app, opens a free secure `https://` link to it through Cloudflare (no account needed), and shows a **QR code** in the terminal:
+
+```
+📱 Scan this with your phone's camera:
+
+   ▄▄▄▄▄▄▄ ▄ ▄▄ ▄▄▄▄▄▄▄
+   █ ▄▄▄ █ ▀█▄█ █ ▄▄▄ █      https://some-words.trycloudflare.com/?key=Xy12…
+   …
+```
+
+Scan it with your phone's camera and the app opens with the microphone working. The same link works on the laptop too, so you can use both at once. The link keeps working while that terminal window stays open; you get a new one each time you run `npm run phone`.
+
+```mermaid
+flowchart LR
+    Phone["📱 Phone browser"] -- "https:// link (QR code)" --> CF["☁️ Cloudflare tunnel<br/>free, temporary"]
+    CF --> Agent["🤖 AI Voice Agent<br/>on your computer"]
+    Laptop["💻 Laptop browser"] -- "http://localhost:3001" --> Agent
+    Agent --> Claude["🧠 Claude API"]
+```
+
+- **Why the link is needed:** phones only allow the microphone on `https://` pages. Without it, Listen mode still works if you open the "On your Wi-Fi" address the terminal prints, but Talk mode can't use the mic.
+- **The access key:** the link ends in `?key=…`, a random code made each time. Without it the page can't talk to the AI, so someone who stumbles on the address can't spend your API credits. Share the full link only with people you trust.
+- **Keep the screen on:** phones stop speaking when the screen locks. The page asks the phone to keep the screen awake during a conversation.
+- **iPhone silent switch:** if you hear nothing, turn the ring/silent switch off and turn the volume up.
+
+### Using the app
+
+1. **Talk mode:** tap 🎤, allow microphone access, and talk. The AI answers out loud and then listens again.
+2. **Listen mode:** choose the 🎧 tab, pick or type a topic, and press ▶ Start listening.
+3. Optional: open **/dashboard** (for example http://localhost:3001/dashboard) to watch the transcript from the agent's side.
+
+The caller can also run as its own app on port 3000 (`cd caller && npm start`), talking to the agent on port 3001.
 
 ---
 
@@ -225,14 +261,15 @@ my-voice-app/
 │   ├── package.json
 │   └── public/index.html    the whole caller: mic, speech recognition, speech, chat log
 └── ai-agent/                🤖 App 2: AI Voice Agent
-    ├── server.js            Express + WebSocket server, talks to Claude
+    ├── server.js            Express + WebSocket server, talks to Claude, also serves the caller page
+    ├── phone.js             npm run phone: secure https link + QR code for your phone
     ├── package.json
-    └── public/index.html    live transcript dashboard
+    └── public/dashboard.html  live transcript dashboard (at /dashboard)
 ```
 
 ## Messages between the apps
 
-The caller connects to `ws://<agent-host>:3001/talk` and they exchange JSON:
+The caller connects to `/talk` on the agent (`ws://localhost:3001/talk`, or `wss://…/talk` through the phone link, plus `?key=…` when an access key is set) and they exchange JSON:
 
 | Direction | Message | Meaning |
 |---|---|---|
@@ -263,10 +300,6 @@ The dashboard connects with `?role=watch` and only receives a copy of the conver
 | Ports | `PORT=4000 npm start` (then update the agent address in the caller's Settings) |
 | Language | The caller uses your browser's language for speech recognition |
 
-## Using it from a phone
-
-Browsers only allow the microphone on `https://` pages or `localhost`. To use a phone, put both apps behind HTTPS (for example a tunnel such as ngrok or Cloudflare Tunnel). Then, in the caller's **Settings**, set the agent address to the agent's `wss://…/talk` URL.
-
 ## Troubleshooting
 
 | Problem | Fix |
@@ -275,6 +308,11 @@ Browsers only allow the microphone on `https://` pages or `localhost`. To use a 
 | "Sorry, I hit a problem reaching the AI" | Check the agent's terminal. Usually the API key is missing or wrong. |
 | The mic button is greyed out | Your browser has no speech recognition. Use Chrome, Edge or Safari, or type. |
 | "Microphone permission was denied" | Allow the microphone in the browser's site settings and reload. |
+| On the phone: "The microphone only works on an https:// link" | Use the link from `npm run phone`, not the Wi-Fi address. |
+| "This link is missing its access key" | Open the full link from the terminal, including `?key=…`. |
+| `npm run phone` says it couldn't open the secure link | Check your internet connection; some office or school networks block Cloudflare. The laptop address keeps working meanwhile. |
+| No sound on iPhone | Turn off the silent switch and turn the volume up. |
+| Speech stops when the phone screen turns off | Keep the page open and in front; it asks the phone to stay awake, but some phones still lock in battery-saver mode. |
 | The AI keeps answering itself | Turn off "Let me interrupt", or use headphones. |
 | Maya and Leo sound the same | Your device has only one voice for your language. They still get different pitches; install more voices in your system's speech settings, or pick them in Settings. |
 | A pause before some replies | The AI is searching the web; the status says so. |

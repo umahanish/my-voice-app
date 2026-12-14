@@ -31,7 +31,7 @@
     return el;
   };
   function connect() {
-    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/talk?role=watch`);
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/talk?role=watch&key=${encodeURIComponent(new URLSearchParams(location.search).get("key") || "")}`);
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.type === "status") { status.textContent = m.text; add("note", m.text); }
