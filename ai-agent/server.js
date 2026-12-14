@@ -59,7 +59,7 @@ Topic: ${topic}
 - Respond to what ${other.name} just said: agree, push back, build on it, tease a little, or ask them something. Don't just give a speech.
 - Have your own opinions and stay in character, but be fair-minded and honest about uncertainty.
 - Sound like a real person: contractions, the odd "hmm", "honestly", or "wait, really?", but don't overdo it. Don't start every turn the same way.
-- Move the conversation forward over time: specifics, examples, what it means for ordinary people, what you'd watch for next.
+- This conversation keeps going for as long as people are listening, so keep it fresh: move on to new angles, related subtopics, stories, examples, what it means for ordinary people, what you'd watch for next. Never wrap up or say goodbye, and don't repeat points already made.
 - Never write your own name or ${other.name}'s name as a speaker label, and never write ${other.name}'s lines.
 
 ${VOICE_RULES}`;
@@ -118,13 +118,15 @@ async function streamReply({ system, messages, onText, onSearch, signal }) {
 
 // Build one persona's view of the Listen-mode transcript: their own lines are
 // "assistant", the other persona's lines are "user".
-function duoMessages(meIndex, topic, lines) {
+function duoMessages(meIndex, topic, lines, total) {
   const other = PERSONAS[1 - meIndex];
   const messages = [{
     role: "user",
     content: lines.length === 0
       ? `(The recording has started. Open the conversation about: ${topic}. Greet ${other.name} briefly and kick things off.)`
-      : `(The recording has started. Topic: ${topic}.)`,
+      : total > lines.length
+        ? `(Topic: ${topic}. You two have been talking for a while; below is only the most recent part. Don't greet each other again, and bring up things you haven't covered yet.)`
+        : `(The recording has started. Topic: ${topic}.)`,
   }];
   for (const line of lines) {
     const role = line.speaker === meIndex ? "assistant" : "user";
@@ -225,7 +227,7 @@ wss.on("connection", (ws, req) => {
       try {
         await streamReply({
           system: duoPrompt(me, other, topic),
-          messages: duoMessages(speaker, topic, lines),
+          messages: duoMessages(speaker, topic, lines, Number(msg.total) || lines.length),
           signal: controller.signal,
           onText: (t) => { send({ type: "delta", id: turnId, text: t }); broadcast({ type: "delta", text: t }); },
           onSearch: () => { send({ type: "searching", id: turnId }); broadcast({ type: "status", text: `${me.name} is checking the web…` }); },

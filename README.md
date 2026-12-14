@@ -139,7 +139,7 @@ sequenceDiagram
     A-->>C: duo_speaker Leo, then the text
     Note over C: Right column: Leo's bubble<br/>Spoken in Leo's voice once Maya finishes
     C-->>U: 🔊 Leo talks
-    Note over C,AI: …and so on, until you press ■ (or after 40 lines)
+    Note over C,AI: …and so on, nonstop, until you press ■
 ```
 
 What the Listen screen looks like (example lines):
@@ -205,6 +205,7 @@ The caller can also run as its own app on port 3000 (`cd caller && npm start`), 
 
 - **Sounds human:** the prompts ask for short, natural turns with contractions, reactions, opinions and follow-up questions, and no lists or markdown, because everything is read aloud.
 - **Any topic, even recent ones:** Claude can use web search when a topic depends on recent events or details it isn't sure about (for example *AI 2027*), and today's date is included in every request.
+- **Nonstop listening:** Listen mode keeps going until you press ■ Stop, moving on to fresh angles of the topic. If the connection or the AI has a hiccup it waits and retries instead of stopping.
 - **Two-AI conversations:** Listen mode has Maya (an upbeat tech researcher) and Leo (a skeptical history teacher) talk about any topic, with a different voice for each and a column each for their transcript.
 - **Hands-free conversation:** the mic turns itself back on after every reply.
 - **Fast replies:** each sentence is spoken as soon as it arrives, while Claude is still writing the rest. The agent uses `effort: "low"` for quick turns.

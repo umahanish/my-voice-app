@@ -413,6 +413,8 @@ const duo = {
   lines: [],          // [{speaker, text}] finished turns, sent back to the agent each time
   inFlight: null,     // the turn being written right now: {speaker, text, bubble, split, lastU}
   unspoken: [],       // finished turns whose voice hasn't finished yet
+  total: 0,           // how many lines have been said in this conversation
+  errors: 0,          // failures in a row (it retries instead of stopping)
 };
 const setDuoState = (t) => { $("duoState").textContent = t; };
 
@@ -431,12 +433,18 @@ function duoMessage(m) {
     if (!speakingCount) { setDuoState(`${NAMES[t.speaker]} is checking the web…`); setHead("head" + t.speaker, "Checking the web…"); }
   } else if (m.type === "done") {
     t.split?.flush();
-    if (t.text.trim()) { duo.lines.push({ speaker: t.speaker, text: t.text.trim() }); duo.unspoken.push(t); }
+    if (t.text.trim()) { duo.lines.push({ speaker: t.speaker, text: t.text.trim() }); duo.unspoken.push(t); duo.total++; }
+    duo.errors = 0;
+    // The conversation can run for hours: keep only the recent part in memory and on the page.
+    if (duo.lines.length > 200) duo.lines.splice(0, duo.lines.length - 200);
+    const bubbles = $("duoLog").querySelectorAll(".msg");
+    for (let i = 0; i < bubbles.length - 150; i++) bubbles[i].remove();
     duo.inFlight = null;
     duoPump();
   } else if (m.type === "error") {
-    addMsg("duoLog", "err", m.text);
-    duo.inFlight = null; stopDuo("Stopped because of an error.");
+    t.bubble?.remove();
+    duo.inFlight = null;
+    retryDuo("The AI didn't answer");
   }
 }
 
@@ -455,19 +463,33 @@ function duoPump() {
   if (!duo.running) return;
   duo.unspoken = duo.unspoken.filter(t => t.lastU && !t.lastU.ended);
   if (duo.inFlight || duo.unspoken.length > 1) return;
-  if (duo.lines.length >= 40) return stopDuo("That's a wrap. Press Start to keep them talking.");
+  // No limit: they keep talking until you press Stop. Only the most recent 60 lines are sent,
+  // plus how many there have been, so long conversations stay fast.
   turnId++;
   duo.inFlight = { speaker: null, text: "", bubble: null, split: null, lastU: null };
-  if (!send({ type: "duo_next", id: turnId, topic: $("topic").value, lines: duo.lines })) {
-    duo.inFlight = null; stopDuo(lastCloseMsg);
+  if (!send({ type: "duo_next", id: turnId, topic: $("topic").value, lines: duo.lines.slice(-60), total: duo.total })) {
+    duo.inFlight = null;
+    retryDuo("Can't reach the AI agent");
   }
+}
+
+// Something went wrong (network blip, agent restarting, API hiccup): wait and try again,
+// rather than stopping. Gives up only after many failures in a row.
+function retryDuo(why) {
+  if (!duo.running) return;
+  duo.errors++;
+  if (duo.errors > 10) return stopDuo(`${why}. Stopped after several tries; press Start to try again.`);
+  const wait = Math.min(30, 2 * duo.errors);
+  setDuoState(`${why}, trying again in ${wait} seconds…`);
+  clearTimeout(duo.retryTimer);
+  duo.retryTimer = setTimeout(duoPump, wait * 1000);
 }
 
 function startDuo() {
   if (!$("topic").value.trim()) { $("topic").focus(); return; }
   // A new topic starts a new conversation; the same topic carries on where it left off.
-  if (duo.topic !== $("topic").value) { duo.lines = []; $("duoLog").innerHTML = ""; rows.duoLog = 0; duo.topic = $("topic").value; }
-  duo.running = true; duo.unspoken = [];
+  if (duo.topic !== $("topic").value) { duo.lines = []; duo.total = 0; $("duoLog").innerHTML = ""; rows.duoLog = 0; duo.topic = $("topic").value; }
+  duo.running = true; duo.unspoken = []; duo.errors = 0;
   unlockAudio(); keepAwake(true);
   $("duoBtn").textContent = "■ Stop"; $("duoBtn").classList.add("stop");
   setDuoState("Starting…");
@@ -475,6 +497,7 @@ function startDuo() {
 }
 function stopDuo(why = "Stopped. Press Start to carry on.") {
   if (duo.inFlight) send({ type: "interrupt" });
+  clearTimeout(duo.retryTimer);
   turnId++; duo.inFlight = null; duo.running = false; duo.unspoken = [];
   stopSpeaking(); keepAwake(false);
   document.querySelectorAll("#duoLog .speaking").forEach(el => el.classList.remove("speaking"));
