@@ -9,6 +9,7 @@
 //   npm run local    a free model on this computer through Ollama (no key, no cost; see local-model.js).
 import http from "node:http";
 import path from "node:path";
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { WebSocketServer } from "ws";
@@ -85,34 +86,29 @@ ${listenerRule("Someone listening")}
 ${VOICE_RULES}`;
 
 // ---------------------------------------------------------------------------
-// Listen mode, scenario 2: a customer support call. A support agent at a made-up company
-// helps one caller after another; each call has a different customer, mood and problem.
+// Listen mode, scenario 2: customer support calls. A support agent at a made-up company
+// (telecom, bank, clinic or airline) takes one caller after another; each call has a different
+// customer, mood and problem. Companies, problems, customers and moods are in
+// caller/public/support-calls.json, which the page reads too.
 // ---------------------------------------------------------------------------
-const COMPANY = "Acme Connect";
-const COMPANY_ABOUT = `${COMPANY}, a made-up company that provides home internet, mobile phone plans and an online store for gadgets`;
-const AGENT = { name: "Priya" };
-const CUSTOMERS = [
-  { name: "Mark", mood: "frustrated and short on patience at first, but you calm down once someone genuinely helps" },
-  { name: "Linda", mood: "friendly and chatty, and not very confident with technology, so you need things explained simply" },
-  { name: "Raj", mood: "polite but in a hurry; you want a quick fix and say so" },
-  { name: "Sofia", mood: "a little anxious and easily confused; you sometimes ask the agent to repeat a step" },
-  { name: "Tom", mood: "calm and precise; you've already tried the obvious fixes and say what you tried" },
-  { name: "Grace", mood: "annoyed because this is your second call about the same problem" },
-  { name: "Daniel", mood: "skeptical about whether anything will actually change, but fair if the agent is honest" },
-  { name: "Aisha", mood: "cheerful and patient, with a sense of humour about the situation" },
-];
-const customerFor = (call) => CUSTOMERS[(Math.max(1, call) - 1) % CUSTOMERS.length];
+const SUPPORT = JSON.parse(fs.readFileSync(path.join(here, "..", "caller", "public", "support-calls.json"), "utf8"));
+const domainOf = (id) => SUPPORT.domains[id] || SUPPORT.domains.telecom;
+const moodOf = (id) => SUPPORT.moods[id] || SUPPORT.moods.frustrated;
+const nth = (list, call) => list[(Math.max(1, call) - 1) % list.length];
+const customerFor = (call, moodId) => ({ name: nth(SUPPORT.customers, call), mood: nth(moodOf(moodId).each, call) });
+const companyLine = (d) => `${d.company}, ${d.about}`;
 const END_RULE = `When the call is completely finished and you have both said goodbye, put [END CALL] at the very end of your final line. Never put it earlier.`;
 
-const agentPrompt = () => `You are ${AGENT.name}, an experienced, friendly customer support agent at ${COMPANY_ABOUT}. You're on a phone call with a customer. People are listening to learn what excellent customer support sounds like.
+const agentPrompt = (d) => `You are ${d.agent}, an experienced, friendly customer support agent at ${companyLine(d)}. You're on a phone call with a customer. People are listening to learn what excellent customer support sounds like.
 
 Handle the call the way a skilled real agent would:
 - Answer with a warm greeting that includes the company name and your name, and ask how you can help.
-- Listen first. Acknowledge the problem and show genuine empathy, especially if they're frustrated, without over-apologizing.
-- Before changing anything on the account, verify it: ask for their name and one detail such as the account email or the last four digits of the phone number on the account.
+- Listen first. Acknowledge the problem and show genuine empathy, without over-apologizing.
+- Many callers are frustrated or angry. Stay calm and warm; don't take it personally, don't argue or get defensive, and don't repeat scripted apologies. Let them vent briefly, then name the specific impact on them ("you've been without your money for two days, that's really stressful"). Take ownership ("I'm going to sort this out for you"), and give concrete next steps with times. If they ask for a manager, offer to escalate, and say what you can do for them right now.
+- Before changing anything or discussing account details, verify who they are: ${d.verify}.
 - Work out the cause step by step. Ask one clear question at a time, and give simple instructions one step at a time, checking each one worked.
 - Keep them informed while you work ("Give me a second to pull that up… okay, I can see it now.").
-- Be honest about what you can and can't do. Typical policies: refunds within 30 days of purchase; billing mistakes are credited back; a technician visit can be booked for the next free slot; missing parcels are investigated, then replaced or refunded; cancellations take effect at the end of the billing month.
+- Be honest about what you can and can't do. Your company's policies: ${d.policies}.
 - Before ending, sum up what you did and what happens next, ask if there's anything else, thank them and say goodbye.
 - Keep each turn short, one to three sentences, like a real call. Never write the customer's lines or put names in front of lines.
 - ${END_RULE}
@@ -120,13 +116,14 @@ ${listenerRule("A supervisor listening in on the call")} If they suggest somethi
 
 ${SPEECH_RULES}`;
 
-const customerPrompt = (c, issue) => `You are ${c.name}, a customer phoning ${COMPANY_ABOUT}, for help. The agent is called ${AGENT.name}.
+const customerPrompt = (d, c, moodId, issue) => `You are ${c.name}, a customer phoning ${companyLine(d)}, for help. The agent is called ${d.agent}.
 
 Your problem: ${issue}
 Your manner: ${c.mood}.
+${moodOf(moodId).style}
 
 - Behave like a real caller. Explain the problem in your own words, without giving every detail at once, and answer the agent's questions.
-- When asked for details, make up realistic but clearly fictional ones: an email like ${c.name.toLowerCase()}@example.com, order numbers, dates, what you've already tried.
+- When asked for details, make up realistic but clearly fictional ones: ${d.details.replace("NAME", c.name.toLowerCase())}.
 - When the agent gives you a step, say what you do and what happens. Sometimes the first fix doesn't work.
 - Let your mood change naturally with how well you're being helped.
 - Keep each turn short, one to three sentences. Never write the agent's lines or put names in front of lines.
@@ -134,18 +131,6 @@ Your manner: ${c.mood}.
 ${listenerRule("A supervisor listening in on the call")} React to them the way a real caller would.
 
 ${SPEECH_RULES}`;
-
-// Problems used when you don't pick one; also listed as buttons on the page.
-const SUPPORT_ISSUES = [
-  "My home internet keeps dropping out every evening",
-  "I was charged twice on my last bill",
-  "My parcel says delivered but it never arrived",
-  "I'm locked out of my online account",
-  "I want to cancel my mobile plan",
-  "The new headphones I ordered stopped working after a week",
-  "My phone has no signal at home since yesterday",
-  "I moved house and need my internet moved too",
-];
 
 // Scenario settings used by the Listen-mode handler below.
 const SCENARIOS = {
@@ -161,13 +146,15 @@ const SCENARIOS = {
     web: true,
   },
   support: {
-    // 0 = the support agent (answers the phone, so speaks first), 1 = the customer
-    speaker: (i, call) => (i === 0 ? AGENT : customerFor(call)),
-    system: (i, issue, call) => (i === 0 ? agentPrompt() : customerPrompt(customerFor(call), issue)),
-    opening: (i, issue, lines) =>
+    // 0 = the support agent (answers the phone, so speaks first), 1 = the customer.
+    // o = { domain, mood } chosen on the page.
+    speaker: (i, call, o) => (i === 0 ? { name: domainOf(o.domain).agent } : customerFor(call, o.mood)),
+    system: (i, issue, call, o) =>
+      i === 0 ? agentPrompt(domainOf(o.domain)) : customerPrompt(domainOf(o.domain), customerFor(call, o.mood), o.mood, issue),
+    opening: (i, issue, lines, total, o) =>
       (i === 0
-        ? `(The phone rings: a customer is calling ${COMPANY} support. Answer the call.)`
-        : `(You've called ${COMPANY} support about your problem, and the agent has answered.)`) +
+        ? `(The phone rings: a customer is calling ${domainOf(o.domain).company} support. Answer the call.)`
+        : `(You've called ${domainOf(o.domain).company} support about your problem, and the agent has answered.)`) +
       // Calls are cut off after 30 lines, so from line 20 both sides are nudged to wrap up.
       (lines.length >= 20 ? " (This call has gone on for a while: start wrapping it up naturally and say goodbye soon.)" : ""),
     web: false,
@@ -285,8 +272,8 @@ function endOfCallFilter() {
 
 // Build one speaker's view of the Listen-mode transcript: their own lines are
 // "assistant", the other speaker's lines are "user".
-function duoMessages(scenario, meIndex, topic, lines, total) {
-  const messages = [{ role: "user", content: scenario.opening(meIndex, topic, lines, total) }];
+function duoMessages(scenario, meIndex, topic, lines, total, o) {
+  const messages = [{ role: "user", content: scenario.opening(meIndex, topic, lines, total, o) }];
   for (const line of lines) {
     const role = line.speaker === meIndex ? "assistant" : "user";
     const text = line.speaker === 2 ? `${LISTENER_TAG} ${line.text}` : line.text;
@@ -381,7 +368,9 @@ wss.on("connection", (ws, req) => {
       const scenarioName = SCENARIOS[msg.scenario] ? msg.scenario : "friends";
       const scenario = SCENARIOS[scenarioName];
       const call = Math.max(1, Number(msg.call) || 1);
-      const topic = (msg.topic || "").trim().slice(0, 300) || SUPPORT_ISSUES[(call - 1) % SUPPORT_ISSUES.length];
+      // Support calls: which kind of company, and how the callers feel.
+      const o = { domain: SUPPORT.domains[msg.domain] ? msg.domain : "telecom", mood: SUPPORT.moods[msg.mood] ? msg.mood : "frustrated" };
+      const topic = (msg.topic || "").trim().slice(0, 300) || nth(domainOf(o.domain).issues, call)[1];
       const lines = (Array.isArray(msg.lines) ? msg.lines : [])
         .filter((l) => [0, 1, 2].includes(l?.speaker) && typeof l.text === "string" && l.text.trim())
         .map((l) => ({ speaker: l.speaker, text: l.text.slice(0, 1000) }))
@@ -391,15 +380,15 @@ wss.on("connection", (ws, req) => {
       const ais = lines.filter((l) => l.speaker !== 2);
       const lastAI = ais.length ? ais[ais.length - 1].speaker : 1;
       const speaker = lines.at(-1)?.speaker === 2 && Number.isInteger(msg.answer) && [0, 1].includes(msg.answer) ? msg.answer : 1 - lastAI;
-      const me = scenario.speaker(speaker, call);
-      if (scenarioName === "support" && lines.length === 0) broadcast({ type: "status", text: `📞 Call ${call}: ${customerFor(call).name}: ${topic}` });
-      send({ type: "duo_speaker", id: turnId, speaker, name: me.name, other: scenario.speaker(1 - speaker, call).name });
+      const me = scenario.speaker(speaker, call, o);
+      if (scenarioName === "support" && lines.length === 0) broadcast({ type: "status", text: `📞 Call ${call} · ${domainOf(o.domain).company}: ${customerFor(call, o.mood).name}: ${topic}` });
+      send({ type: "duo_speaker", id: turnId, speaker, name: me.name, other: scenario.speaker(1 - speaker, call, o).name });
       broadcast({ type: "speaker", name: me.name, speaker });
       const hideEnd = endOfCallFilter();
       try {
         await streamReply({
-          system: scenario.system(speaker, topic, call),
-          messages: duoMessages(scenario, speaker, topic, lines, Number(msg.total) || lines.length),
+          system: scenario.system(speaker, topic, call, o),
+          messages: duoMessages(scenario, speaker, topic, lines, Number(msg.total) || lines.length, o),
           web: scenario.web,
           signal: controller.signal,
           onText: (t) => {

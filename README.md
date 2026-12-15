@@ -4,7 +4,7 @@ Two small web apps that work together, with two ways to use them:
 
 - **🗣️ Talk to the AI:** have a spoken conversation with an AI that sounds like a friend on the phone.
 - **🎧 Listen to two AIs:** pick a topic (like *AI 2027*) and listen while two AI personas, **Maya** and **Leo**, talk it through, each in their own voice. Their transcript appears side by side in two columns.
-- **🎧 Customer support calls:** in Listen mode, switch the scenario to *Customer support* and listen to Priya, a support agent at a made-up company called Acme Connect, take one customer call after another (billing, broken internet, lost parcels and more). Each call has a different customer with their own mood and problem. When a call ends, the next caller rings in.
+- **🎧 Customer support calls:** in Listen mode, switch the scenario to *Customer support* and listen to a support agent take one customer call after another. Pick the kind of company: **📡 Telecom** (Acme Connect), **🏦 Banking** (Northbridge Bank), **🩺 Healthcare** (Lakeside Health) or **✈️ Airline** (Bluehaven Airways). All of them are made up, and each has its own problems and policies. Pick how the callers feel: **😤 Frustrated** (the default), **😡 Very angry** or **🙂 Mixed moods**. Each call has a different customer and problem, and the agent shows how to calm an upset caller down and actually fix things. When a call ends, the next caller rings in.
 
 The two apps:
 
@@ -254,7 +254,7 @@ If something is missing (Ollama not open, no model downloaded), the terminal and
 ### Using the app
 
 1. **Talk mode:** tap 🎤, allow microphone access, and talk. The AI answers out loud and then listens again.
-2. **Listen mode:** choose the 🎧 tab, then pick a scenario: **👥 Friends chat** (pick or type a topic) or **🎧 Customer support calls** (pick the first caller's problem, or leave it empty for a random one). Press ▶ Start listening.
+2. **Listen mode:** choose the 🎧 tab, then pick a scenario: **👥 Friends chat** (pick or type a topic) or **🎧 Customer support calls** (pick the company type and the callers' mood, then the first caller's problem, or leave it empty for a random one). Press ▶ Start listening.
    - **Jump in any time:** start typing in the *Jump in* box (or tap its 🎤) and both AIs stop at once. Say or type your question or comment and press Enter: the one you cut off answers you, and then they carry on with your point in mind. Press **▶ Carry on** (or Esc) to let them continue without saying anything; they also carry on by themselves after 25 seconds of silence. In support calls, you join as a supervisor listening in.
 3. Optional: open **/dashboard** (for example http://localhost:3001/dashboard) to watch the transcript from the agent's side.
 
@@ -287,7 +287,8 @@ my-voice-app/
 ├── caller/                  🎙️ App 1: Voice Caller
 │   ├── server.js            tiny static file server (no dependencies)
 │   ├── package.json
-│   └── public/index.html    the whole caller: mic, speech recognition, speech, chat log
+│   ├── public/index.html    the whole caller: mic, speech recognition, speech, chat log
+│   └── public/support-calls.json  support call companies, problems and caller moods
 └── ai-agent/                🤖 App 2: AI Voice Agent
     ├── server.js            Express + WebSocket server, talks to Claude, also serves the caller page
     ├── local-model.js       the free local model option (Ollama)
@@ -303,7 +304,7 @@ The caller connects to `ws://localhost:3001/talk` and they exchange JSON:
 |---|---|---|
 | Caller → Agent | `{"type":"utterance","id":3,"text":"…"}` | Something you said (`id` numbers each turn) |
 | Caller → Agent | `{"type":"interrupt"}` | You talked over the AI (or pressed Stop); cancel the current reply |
-| Caller → Agent | `{"type":"duo_next","id":7,"scenario":"friends","call":1,"topic":"…","lines":[{"speaker":0,"text":"…"}]}` | Listen mode: write the next line. Whoever didn't speak last talks next (0 = Maya or Priya, 1 = Leo or the customer, 2 = you jumping in; after your line, `answer` says which AI replies). `scenario` is `friends` or `support`; `call` numbers the support calls; `lines` holds only the current call |
+| Caller → Agent | `{"type":"duo_next","id":7,"scenario":"friends","call":1,"topic":"…","lines":[{"speaker":0,"text":"…"}]}` | Listen mode: write the next line. Whoever didn't speak last talks next (0 = Maya or Priya, 1 = Leo or the customer, 2 = you jumping in; after your line, `answer` says which AI replies). `scenario` is `friends` or `support`; for support, `domain` (`telecom`, `banking`, `healthcare`, `aviation`) and `mood` (`frustrated`, `angry`, `mixed`); `call` numbers the support calls; `lines` holds only the current call |
 | Agent → Caller | `{"type":"duo_speaker","id":7,"speaker":1,"name":"Leo","other":"Maya"}` | Listen mode: who is about to talk |
 | Agent → Caller | `{"type":"searching","id":3}` | The AI is looking something up on the web |
 | Agent → Caller | `{"type":"delta","id":3,"text":"…"}` | The next piece of the AI's reply |
@@ -322,9 +323,9 @@ The dashboard connects with `?role=watch` and only receives a copy of the conver
 | Maya and Leo's names and personalities | `PERSONAS` in `ai-agent/server.js` |
 | Rules for sounding natural when spoken | `VOICE_RULES` in `ai-agent/server.js` |
 | Topic suggestions in Listen mode | `FRIEND_TOPICS` in `caller/public/index.html` |
-| Support company and agent name | `COMPANY` and `AGENT` in `ai-agent/server.js` |
-| Support customers (names and moods) | `CUSTOMERS` in `ai-agent/server.js` |
-| Support call problems | `SUPPORT_ISSUES` in both `ai-agent/server.js` and `caller/public/index.html` |
+| Support call companies, agents, policies and problems (add a new industry here) | `domains` in `caller/public/support-calls.json` |
+| Support callers' names and moods | `customers` and `moods` in `caller/public/support-calls.json` |
+| How the support agent handles upset callers | `agentPrompt` in `ai-agent/server.js` |
 | Longest support call | `MAX_CALL_LINES` in `caller/public/index.html` |
 | Turn off web search | Remove `tools: TOOLS` in `ai-agent/server.js` |
 | Which Claude model | `CLAUDE_MODEL=… npm start` (see Run it) |

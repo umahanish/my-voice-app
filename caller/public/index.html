@@ -66,6 +66,9 @@
   .jump #jumpGo { background: #e8eaf0; color: #1b1d22; }
   .cols .you { grid-column: 1 / -1; justify-self: center; max-width: 80%; background: #2f6fed; color: #fff; text-align: center; }
   .cut > span::after { content: " —"; opacity: .6; }
+  .opt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .opt > span { font-size: 13px; color: #6a6f7a; width: 64px; }
+  .scen.small { margin-bottom: 6px; } .scen.small button { font-size: 13px; padding: 5px 10px; }
   .call-divider { grid-column: 1 / -1; text-align: center; font-size: 13px; color: #6a6f7a; margin: 14px 0 4px; display: flex; align-items: center; gap: 10px; }
   .call-divider::before, .call-divider::after { content: ""; flex: 1; border-top: 1px dashed #c9ccd4; }
   .call-divider b { color: #1b1d22; }
@@ -106,6 +109,10 @@
     <div class="scen" id="scen">
       <button type="button" data-s="friends" class="on">👥 Friends chat</button>
       <button type="button" data-s="support">🎧 Customer support calls</button>
+    </div>
+    <div id="supportOpts" hidden>
+      <div class="opt"><span>Company</span><div class="scen small" id="domains"></div></div>
+      <div class="opt"><span>Callers</span><div class="scen small" id="moods"></div></div>
     </div>
     <p class="sub" id="listenSub"></p>
     <div class="row"><input id="topic" autocomplete="off"></div>
@@ -195,6 +202,7 @@ function speak(text, who = 0) {
     const cv = speechSynthesis.getVoices().find(v => v.name === customerVoiceName());
     if (cv) u.voice = cv;
     u.pitch = customerPitch();
+    if (duo.mood !== "mixed") u.rate *= duo.mood === "angry" ? 1.12 : 1.06; // upset callers talk faster
   }
   speakingCount++;
   // Some phones (mainly Android) occasionally never fire "end". A watchdog makes sure the
@@ -440,26 +448,29 @@ $("typeForm").onsubmit = (e) => { e.preventDefault(); unlockAudio(); sendUtteran
 // ===================================================================
 // [button label, topic sent to the AI]
 const FRIEND_TOPICS = [["AI 2027", "AI 2027: the forecast that superhuman AI could arrive by 2027"], ["Will AI take our jobs?"], ["Life on other planets?", "Is there life on other planets?"], ["Learning a new language", "The best way to learn a new language"], ["A four-day work week?", "Should we move to a four-day work week?"]];
-const SUPPORT_ISSUES = [
-  ["Internet keeps dropping", "My home internet keeps dropping out every evening"],
-  ["Charged twice", "I was charged twice on my last bill"],
-  ["Parcel never arrived", "My parcel says delivered but it never arrived"],
-  ["Locked out of account", "I'm locked out of my online account"],
-  ["Cancel my plan", "I want to cancel my mobile plan"],
-  ["Faulty headphones", "The new headphones I ordered stopped working after a week"],
-  ["No phone signal", "My phone has no signal at home since yesterday"],
-  ["Moving house", "I moved house and need my internet moved too"],
-];
+// Companies, problems and caller moods for support calls live in support-calls.json
+// (the AI agent reads the same file).
+let SUPPORT = { domains: { telecom: { label: "📡 Telecom", icon: "🎧", company: "Acme Connect", agent: "Priya", issues: [] } }, moods: {} };
+fetch("support-calls.json").then(r => r.json()).then(j => {
+  SUPPORT = j;
+  $("domains").innerHTML = Object.entries(j.domains).map(([id, d]) => `<button type="button" data-d="${id}">${d.label}</button>`).join("");
+  $("moods").innerHTML = Object.entries(j.moods).map(([id, m]) => `<button type="button" data-m="${id}">${m.label}</button>`).join("");
+  if (duo.scenario === "support" && !duo.running) showScenario(); else markOptions();
+}).catch(() => {});
+const dom = () => SUPPORT.domains[duo.domain] || Object.values(SUPPORT.domains)[0];
 const SCEN = {
   friends: {
     names: ["Maya", "Leo"], roles: ["Tech researcher · upbeat", "History teacher · skeptic"], avatars: ["👩‍🔬", "👨‍🏫"],
     sub: "Pick a topic and listen to Maya and Leo talk it through, each in their own voice.",
     placeholder: "Type a topic", topic: FRIEND_TOPICS[0][1], topics: FRIEND_TOPICS,
   },
-  support: {
-    names: ["Priya", "Customer"], roles: ["Support agent · Acme Connect", "Calling in"], avatars: ["🎧", "📞"],
-    sub: "Listen to Priya, a support agent at Acme Connect (a made-up company), help one caller after another. Pick the first caller's problem, or leave it empty for a random one.",
-    placeholder: "First caller's problem (leave empty for a random one)", topic: "", topics: SUPPORT_ISSUES,
+  get support() {
+    const d = dom();
+    return {
+      names: [d.agent, "Customer"], roles: ["Support agent · " + d.company, "Calling in"], avatars: [d.icon, "📞"],
+      sub: `Listen to ${d.agent}, a support agent at ${d.company} (a made-up company), help one caller after another. Pick the company type and how the callers feel, then the first caller's problem (or leave it empty for a random one).`,
+      placeholder: "First caller's problem (leave empty for a random one)", topic: "", topics: d.issues,
+    };
   },
 };
 const MAX_CALL_LINES = 30; // a support call that hasn't ended by then makes way for the next caller
@@ -474,6 +485,7 @@ const duo = {
   errors: 0,          // failures in a row (it retries instead of stopping)
   names: ["Maya", "Leo"],
   call: 0, issue: "", callOver: false, divider: null, nextCallTimer: null, // support calls
+  domain: "telecom", mood: "frustrated", // which kind of company, and how the callers feel
 };
 const setDuoState = (t) => { $("duoState").textContent = t; };
 const sc = () => SCEN[duo.scenario];
@@ -482,6 +494,7 @@ function showScenario() {
   const c = sc();
   document.querySelectorAll("#scen button").forEach(b => b.classList.toggle("on", b.dataset.s === duo.scenario));
   $("listenSub").textContent = c.sub;
+  $("supportOpts").hidden = duo.scenario !== "support"; markOptions();
   $("topic").placeholder = c.placeholder;
   $("topic").value = c.topic;
   $("chips").innerHTML = c.topics.map(([label, topic]) => `<button type="button" data-topic="${topic || label}">${label}</button>`).join("");
@@ -498,6 +511,21 @@ $("scen").onclick = (e) => {
   if (duo.running) stopDuo();
   duo.scenario = s; resetConversation(); showScenario(); setDuoState("");
 };
+function markOptions() {
+  document.querySelectorAll("#domains button").forEach(b => b.classList.toggle("on", b.dataset.d === duo.domain));
+  document.querySelectorAll("#moods button").forEach(b => b.classList.toggle("on", b.dataset.m === duo.mood));
+}
+// A different kind of company starts over; a different mood applies from the next caller.
+$("domains").onclick = (e) => {
+  const d = e.target.dataset?.d; if (!d || d === duo.domain) return;
+  if (duo.running) stopDuo();
+  duo.domain = d; resetConversation(); showScenario(); setDuoState("");
+};
+$("moods").onclick = (e) => {
+  const m = e.target.dataset?.m; if (!m || m === duo.mood) return;
+  duo.mood = m; markOptions();
+  if (duo.running) setDuoState(`From the next caller on: ${SUPPORT.moods[m].label.replace(/^\S+\s/, "").toLowerCase()} callers.`);
+};
 function resetConversation() {
   duo.lines = []; duo.total = 0; duo.call = 0; duo.callOver = false; duo.divider = null;
   $("duoLog").innerHTML = ""; rows.duoLog = 0; duo.topic = null;
@@ -505,7 +533,7 @@ function resetConversation() {
 
 // ---- Support calls: each call is a fresh conversation with a new customer and problem ----
 function randomIssue(except) {
-  const options = SUPPORT_ISSUES.map(([, t]) => t).filter(t => t !== except);
+  const options = dom().issues.map(([, t]) => t).filter(t => t !== except);
   return options[Math.floor(Math.random() * options.length)];
 }
 function startCall(issue) {
@@ -599,7 +627,7 @@ function duoPump() {
   turnId++;
   duo.inFlight = { speaker: null, text: "", said: "", bubble: null, split: null, lastU: null };
   const topic = duo.scenario === "support" ? duo.issue : $("topic").value;
-  if (!send({ type: "duo_next", id: turnId, scenario: duo.scenario, call: duo.call, topic, lines: duo.lines.slice(start), total: duo.total, answer: duo.answer })) {
+  if (!send({ type: "duo_next", id: turnId, scenario: duo.scenario, domain: duo.domain, mood: duo.mood, call: duo.call, topic, lines: duo.lines.slice(start), total: duo.total, answer: duo.answer })) {
     duo.inFlight = null;
     retryDuo("Can't reach the AI agent");
   }

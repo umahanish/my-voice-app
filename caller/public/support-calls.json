@@ -1,0 +1,133 @@
+{
+  "_about": "Settings for the 'Customer support calls' scenario in Listen mode. Both the page and the AI agent read this file. All companies and people are made up.",
+
+  "domains": {
+    "telecom": {
+      "label": "📡 Telecom",
+      "icon": "🎧",
+      "company": "Acme Connect",
+      "about": "a made-up company that provides home internet, mobile phone plans and an online store for gadgets",
+      "agent": "Priya",
+      "verify": "ask for their name and the account email or the last four digits of the phone number on the account",
+      "details": "an email like NAME@example.com, order numbers, dates, what you've already tried (restarting the router, and so on)",
+      "policies": "refunds within 30 days of purchase; billing mistakes are credited back on the next bill; a technician visit can be booked for the next free slot (usually within 2 days); missing parcels are investigated, then replaced or refunded; cancellations take effect at the end of the billing month",
+      "issues": [
+        ["Internet keeps dropping", "My home internet keeps dropping out every evening"],
+        ["Charged twice", "I was charged twice on my last bill"],
+        ["Parcel never arrived", "My parcel says delivered but it never arrived"],
+        ["Locked out of account", "I'm locked out of my online account"],
+        ["Cancel my plan", "I want to cancel my mobile plan"],
+        ["Faulty headphones", "The new headphones I ordered stopped working after a week"],
+        ["No phone signal", "My phone has no signal at home since yesterday"],
+        ["Moving house", "I moved house and need my internet moved too"]
+      ]
+    },
+    "banking": {
+      "label": "🏦 Banking",
+      "icon": "🏦",
+      "company": "Northbridge Bank",
+      "about": "a made-up retail bank offering current accounts, savings, credit cards, loans and mortgages",
+      "agent": "Alex",
+      "verify": "pass security checks: their full name, date of birth and the answer to a security question or a one-time code sent to their phone. Never ask for a full card number, PIN or online banking password",
+      "details": "the last four digits of a card, amounts, dates, shop or company names, the town you're in. Never say a full card number, PIN or password",
+      "policies": "a card used for fraud is frozen at once and a new one arrives in 3 to 5 working days; unrecognised payments go into a fraud claim and are usually refunded provisionally within 5 working days; disputed transactions are investigated within 10 working days; bank errors and wrong fees are refunded; transfers can be traced and take up to 2 working days to find; the bank can't promise a loan decision will change, but can explain it and offer a review",
+      "issues": [
+        ["Payment I didn't make", "There's a payment on my card that I never made"],
+        ["Card declined abroad", "My card keeps getting declined and I'm abroad right now"],
+        ["Salary hasn't arrived", "My salary was paid two days ago but it still isn't in my account"],
+        ["Surprise overdraft fee", "I was charged an overdraft fee and I never went overdrawn"],
+        ["Mortgage taken twice", "My mortgage payment came out twice this month"],
+        ["Locked out of the app", "I'm locked out of the mobile banking app"],
+        ["Loan rejected", "My loan application was rejected and nobody will tell me why"],
+        ["ATM kept my cash", "The cash machine took money from my account but didn't give me the cash"]
+      ]
+    },
+    "healthcare": {
+      "label": "🩺 Healthcare",
+      "icon": "🩺",
+      "company": "Lakeside Health",
+      "about": "a made-up network of family clinics with its own patient billing and insurance help desk",
+      "agent": "Sarah",
+      "verify": "ask for the patient's full name and date of birth before discussing anything about their care or bills",
+      "details": "a date of birth, appointment dates, a member or patient ID, the doctor's name, the pharmacy you use",
+      "policies": "you are not a doctor or nurse: never give medical advice or diagnoses, and if anything sounds urgent tell them to call emergency services or go to urgent care straight away; test results are released by the doctor through the patient portal, and you can send the doctor an urgent message to chase them; billing mistakes are corrected and refunded; prescription refills reach the pharmacy within 48 hours of the doctor approving them, and you can flag one as urgent; no-show fees are waived when there's a record of the visit; denied insurance claims can be resubmitted with the right codes or appealed; lost referrals can be re-sent the same day",
+      "issues": [
+        ["Appointment cancelled", "My appointment was cancelled without anyone telling me"],
+        ["Billed for a covered visit", "I got a bill for a visit my insurance should have covered"],
+        ["Prescription not sent", "My prescription refill still hasn't been sent to the pharmacy and I'm nearly out"],
+        ["Waiting for test results", "I've been waiting two weeks for my test results"],
+        ["Can't book an appointment", "I've been trying to book an appointment for days and can't get through"],
+        ["Insurance claim denied", "My insurance claim was denied and I don't understand why"],
+        ["Wrong no-show fee", "I was charged a no-show fee but I was there"],
+        ["Referral got lost", "My referral to a specialist seems to have got lost"]
+      ]
+    },
+    "aviation": {
+      "label": "✈️ Airline",
+      "icon": "✈️",
+      "company": "Bluehaven Airways",
+      "about": "a made-up airline flying domestic and international routes",
+      "agent": "Jordan",
+      "verify": "ask for the six-letter booking reference and the passenger's surname",
+      "details": "a six-letter booking reference, flight numbers, dates, airports, bag tag numbers, what the staff at the airport told you",
+      "policies": "passengers on cancelled flights are rebooked on the next available flight at no cost, including partner airlines when needed, or refunded to the original payment if they prefer; a refund can't be forced into a voucher; overnight delays caused by the airline come with a hotel and meal vouchers; delayed bags get a file reference and are delivered to the passenger, and essentials are reimbursed with receipts up to 100 dollars a day; passengers bumped from an overbooked flight get the next flight plus compensation; name spelling mistakes of up to three letters are fixed free; double charges are refunded; missed assistance is reported and a goodwill gesture can be offered",
+      "issues": [
+        ["Flight cancelled", "My flight home tonight was cancelled and I need to get home"],
+        ["Lost luggage", "My suitcase didn't arrive and the airport desk was no help"],
+        ["Bumped from flight", "I was bumped off an overbooked flight"],
+        ["Missed connection", "My first flight was delayed five hours and I missed my connection"],
+        ["Want a refund, not a voucher", "My flight was cancelled and I want my money back, not a voucher"],
+        ["Charged twice for seats", "I was charged twice for seat selection"],
+        ["Name misspelled", "My name is spelled wrong on my ticket and I fly tomorrow"],
+        ["Wheelchair help missing", "The wheelchair assistance I booked wasn't there when I landed"]
+      ]
+    }
+  },
+
+  "customers": ["Mark", "Linda", "Raj", "Sofia", "Tom", "Grace", "Daniel", "Aisha"],
+
+  "moods": {
+    "frustrated": {
+      "label": "😤 Frustrated",
+      "style": "You're frustrated, and it should be obvious from how you talk: short, clipped sentences, a sigh or two ('look…', 'honestly…'), repeating the key fact, saying how long this has been going on and what it's costing you. Don't accept vague answers: ask 'so what exactly happens now?' and 'by when?'. Calm down only gradually, and only if the agent takes ownership and gives you concrete next steps. Never swear or insult the agent.",
+      "each": [
+        "fed up because this is your third call about it and you keep getting passed around",
+        "short-tempered and in a hurry; you interrupt when the agent goes off track",
+        "stressed, because this problem is causing you real trouble today",
+        "sarcastic and tired of 'sorry for the inconvenience' scripts",
+        "annoyed, but polite underneath; you warm up if the agent is genuinely helpful",
+        "exhausted after being on hold for almost an hour before getting through",
+        "doubtful that anything will actually get fixed this time",
+        "upset and a bit emotional because you were promised this would already be sorted"
+      ]
+    },
+    "angry": {
+      "label": "😡 Very angry",
+      "style": "You're angry. Start heated: interrupt, say this is unacceptable, say what it has cost you in time and money, threaten to complain or take your business elsewhere, and maybe ask for a manager. Never swear, use slurs or insult the agent personally. If the agent stays calm, owns the problem and actually fixes it, you slowly cool down, and by the end you may thank them, a little grudgingly.",
+      "each": [
+        "furious, and you've already decided this company doesn't care",
+        "angry and demanding a manager almost straight away",
+        "boiling over because this has happened before",
+        "angry and threatening to post about it online",
+        "loud and impatient; you keep cutting the agent off",
+        "angry but sharp: you quote dates, times and what you were told last time",
+        "seething, and you say you're done being a loyal customer",
+        "angry and close to tears because of what this has cost you"
+      ]
+    },
+    "mixed": {
+      "label": "🙂 Mixed moods",
+      "style": "",
+      "each": [
+        "frustrated and short on patience at first, but you calm down once someone genuinely helps",
+        "friendly and chatty, and not very confident with technology, so you need things explained simply",
+        "polite but in a hurry; you want a quick fix and say so",
+        "a little anxious and easily confused; you sometimes ask the agent to repeat a step",
+        "calm and precise; you've already tried the obvious fixes and say what you tried",
+        "annoyed because this is your second call about the same problem",
+        "skeptical about whether anything will actually change, but fair if the agent is honest",
+        "cheerful and patient, with a sense of humour about the situation"
+      ]
+    }
+  }
+}
