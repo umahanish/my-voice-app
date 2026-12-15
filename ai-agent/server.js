@@ -66,6 +66,10 @@ const PERSONAS = [
   },
 ];
 
+// The person listening can jump in (speaker 2 in Listen mode). Their lines reach the AIs like this.
+const LISTENER_TAG = "(The listener jumps in):";
+const listenerRule = (who) => `- ${who} can jump in at any moment. Their words appear after "${LISTENER_TAG}". When that happens, stop what you were saying, answer them directly and naturally (talk to them as "you"), and let what they said steer where things go next. Never write lines for them.`;
+
 const duoPrompt = (me, other, topic) => `You are ${me.name}, ${me.bio}. You're having a relaxed, unscripted conversation with your friend ${other.name}, ${other.bio}. People are listening in, like a podcast between two friends.
 
 Topic: ${topic}
@@ -76,6 +80,7 @@ Topic: ${topic}
 - Sound like a real person: contractions, the odd "hmm", "honestly", or "wait, really?", but don't overdo it. Don't start every turn the same way.
 - This conversation keeps going for as long as people are listening, so keep it fresh: move on to new angles, related subtopics, stories, examples, what it means for ordinary people, what you'd watch for next. Never wrap up or say goodbye, and don't repeat points already made.
 - Never write your own name or ${other.name}'s name as a speaker label, and never write ${other.name}'s lines.
+${listenerRule("Someone listening")}
 
 ${VOICE_RULES}`;
 
@@ -111,6 +116,7 @@ Handle the call the way a skilled real agent would:
 - Before ending, sum up what you did and what happens next, ask if there's anything else, thank them and say goodbye.
 - Keep each turn short, one to three sentences, like a real call. Never write the customer's lines or put names in front of lines.
 - ${END_RULE}
+${listenerRule("A supervisor listening in on the call")} If they suggest something, take it on board.
 
 ${SPEECH_RULES}`;
 
@@ -125,6 +131,7 @@ Your manner: ${c.mood}.
 - Let your mood change naturally with how well you're being helped.
 - Keep each turn short, one to three sentences. Never write the agent's lines or put names in front of lines.
 - ${END_RULE}
+${listenerRule("A supervisor listening in on the call")} React to them the way a real caller would.
 
 ${SPEECH_RULES}`;
 
@@ -282,9 +289,10 @@ function duoMessages(scenario, meIndex, topic, lines, total) {
   const messages = [{ role: "user", content: scenario.opening(meIndex, topic, lines, total) }];
   for (const line of lines) {
     const role = line.speaker === meIndex ? "assistant" : "user";
+    const text = line.speaker === 2 ? `${LISTENER_TAG} ${line.text}` : line.text;
     const last = messages[messages.length - 1];
-    if (last.role === role) last.content += "\n\n" + line.text;
-    else messages.push({ role, content: line.text });
+    if (last.role === role) last.content += "\n\n" + text;
+    else messages.push({ role, content: text });
   }
   return messages;
 }
@@ -375,9 +383,14 @@ wss.on("connection", (ws, req) => {
       const call = Math.max(1, Number(msg.call) || 1);
       const topic = (msg.topic || "").trim().slice(0, 300) || SUPPORT_ISSUES[(call - 1) % SUPPORT_ISSUES.length];
       const lines = (Array.isArray(msg.lines) ? msg.lines : [])
-        .filter((l) => (l?.speaker === 0 || l?.speaker === 1) && typeof l.text === "string" && l.text.trim())
+        .filter((l) => [0, 1, 2].includes(l?.speaker) && typeof l.text === "string" && l.text.trim())
+        .map((l) => ({ speaker: l.speaker, text: l.text.slice(0, 1000) }))
         .slice(-60); // keep the last 60 lines
-      const speaker = lines.length ? 1 - lines[lines.length - 1].speaker : 0;
+      // Whoever didn't speak last talks next. Speaker 2 is the listener jumping in: then the AI
+      // who spoke before them answers if they were cut off mid-line, otherwise the other one.
+      const ais = lines.filter((l) => l.speaker !== 2);
+      const lastAI = ais.length ? ais[ais.length - 1].speaker : 1;
+      const speaker = lines.at(-1)?.speaker === 2 && Number.isInteger(msg.answer) && [0, 1].includes(msg.answer) ? msg.answer : 1 - lastAI;
       const me = scenario.speaker(speaker, call);
       if (scenarioName === "support" && lines.length === 0) broadcast({ type: "status", text: `📞 Call ${call}: ${customerFor(call).name}: ${topic}` });
       send({ type: "duo_speaker", id: turnId, speaker, name: me.name, other: scenario.speaker(1 - speaker, call).name });

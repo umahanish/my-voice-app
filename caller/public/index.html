@@ -57,6 +57,15 @@
   .scen { display: inline-flex; gap: 4px; background: #e8eaf0; padding: 3px; border-radius: 10px; margin-bottom: 10px; align-self: flex-start; flex-wrap: wrap; }
   .scen button { border: 0; background: transparent; padding: 6px 12px; border-radius: 8px; font: inherit; font-size: 14px; cursor: pointer; color: #4a4f5a; }
   .scen button.on { background: #fff; color: #1b1d22; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .jump { display: flex; gap: 6px; margin: 4px auto 0; width: 100%; max-width: 560px; }
+  .jump input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid #d5d8de; border-radius: 999px; font: inherit; }
+  .jump input:focus { outline: 2px solid #2f6fed55; border-color: #2f6fed; }
+  .jump button { border: 0; border-radius: 999px; padding: 9px 14px; font: inherit; cursor: pointer; background: #1b1d22; color: #fff; }
+  .jump #jumpMic { background: #e8eefc; color: #1b1d22; font-size: 17px; padding: 6px 12px; }
+  .jump #jumpMic.on { background: #e5484d; color: #fff; }
+  .jump #jumpGo { background: #e8eaf0; color: #1b1d22; }
+  .cols .you { grid-column: 1 / -1; justify-self: center; max-width: 80%; background: #2f6fed; color: #fff; text-align: center; }
+  .cut > span::after { content: " —"; opacity: .6; }
   .call-divider { grid-column: 1 / -1; text-align: center; font-size: 13px; color: #6a6f7a; margin: 14px 0 4px; display: flex; align-items: center; gap: 10px; }
   .call-divider::before, .call-divider::after { content: ""; flex: 1; border-top: 1px dashed #c9ccd4; }
   .call-divider b { color: #1b1d22; }
@@ -103,6 +112,12 @@
     <div class="chips" id="chips"></div>
     <button class="big" id="duoBtn">▶ Start listening</button>
     <div class="state" id="duoState"></div>
+    <div class="jump" id="jumpRow">
+      <button type="button" id="jumpMic" title="Jump in by voice: they stop and listen">🎤</button>
+      <input id="jumpText" autocomplete="off" placeholder="Jump in: type here and they stop to listen…">
+      <button type="button" id="jumpSend">Send</button>
+      <button type="button" id="jumpGo" hidden>▶ Carry on</button>
+    </div>
     <div class="heads">
       <div class="person p0" id="head0"><div class="av" style="background:#e8eefc">👩‍🔬</div><div><div class="who">Maya</div><div class="st">Tech researcher · upbeat</div></div></div>
       <div class="person p1" id="head1"><div class="av" style="background:#fff4e5">👨‍🏫</div><div><div class="who">Leo</div><div class="st">History teacher · skeptic</div></div></div>
@@ -524,7 +539,7 @@ function duoMessage(m) {
       const who = duo.divider?.querySelector(".who"); if (who && !who.textContent) who.textContent = duo.names[1] + ": ";
     }
     t.bubble = addMsg("duoLog", "p" + m.speaker, "", m.name, m.speaker);
-    t.split = sentenceSplitter((s) => { const u = speak(s, t.speaker); if (u) { t.lastU = u; u.addEventListener("start", () => highlight(t.bubble)); } });
+    t.split = sentenceSplitter((s) => { const u = speak(s, t.speaker); if (u) { t.lastU = u; u.addEventListener("start", () => { t.said += s + " "; highlight(t.bubble); }); } });
     if (!speakingCount) { setDuoState(`${m.name} is thinking…`); setHead("head" + m.speaker, "Thinking…"); }
   } else if (m.type === "delta" && t.split) {
     t.text += m.text; t.bubble.body.textContent += m.text;
@@ -534,7 +549,7 @@ function duoMessage(m) {
     if (!speakingCount) { setDuoState(`${duo.names[t.speaker]} is checking the web…`); setHead("head" + t.speaker, "Checking the web…"); }
   } else if (m.type === "done") {
     t.split?.flush();
-    if (t.text.trim()) { duo.lines.push({ speaker: t.speaker, text: t.text.trim() }); duo.unspoken.push(t); duo.total++; }
+    if (t.text.trim()) { t.line = { speaker: t.speaker, text: t.text.trim() }; duo.lines.push(t.line); duo.unspoken.push(t); duo.total++; }
     else t.bubble?.remove();
     duo.errors = 0;
     if (duo.scenario === "support" && (m.ended || duo.lines.length >= MAX_CALL_LINES)) duo.callOver = true;
@@ -564,7 +579,7 @@ function highlight(bubble) {
 // Ask for the next turn while the current one is being spoken, but never more than one turn ahead,
 // so the voices are never far behind the text.
 function duoPump() {
-  if (!duo.running) return;
+  if (!duo.running || duo.paused) return;
   duo.unspoken = duo.unspoken.filter(t => t.lastU && !t.lastU.ended);
   if (duo.inFlight || duo.unspoken.length > 1) return;
   if (duo.scenario === "support" && duo.callOver) {
@@ -582,9 +597,9 @@ function duoPump() {
   const n = duo.lines.length;
   const start = n <= 60 ? 0 : Math.floor((n - 30) / 30) * 30;
   turnId++;
-  duo.inFlight = { speaker: null, text: "", bubble: null, split: null, lastU: null };
+  duo.inFlight = { speaker: null, text: "", said: "", bubble: null, split: null, lastU: null };
   const topic = duo.scenario === "support" ? duo.issue : $("topic").value;
-  if (!send({ type: "duo_next", id: turnId, scenario: duo.scenario, call: duo.call, topic, lines: duo.lines.slice(start), total: duo.total })) {
+  if (!send({ type: "duo_next", id: turnId, scenario: duo.scenario, call: duo.call, topic, lines: duo.lines.slice(start), total: duo.total, answer: duo.answer })) {
     duo.inFlight = null;
     retryDuo("Can't reach the AI agent");
   }
@@ -602,9 +617,9 @@ function retryDuo(why) {
   duo.retryTimer = setTimeout(duoPump, wait * 1000);
 }
 
-function startDuo() {
+function startDuo(pumpNow = true) {
   const topic = $("topic").value.trim();
-  if (duo.scenario === "friends" && !topic) { $("topic").focus(); return; }
+  if (duo.scenario === "friends" && !topic) { $("topic").focus(); setDuoState("Pick or type a topic first."); return false; }
   // A new topic starts a new conversation; the same topic carries on where it left off.
   if (duo.topic !== topic) {
     resetConversation(); duo.topic = topic;
@@ -614,12 +629,14 @@ function startDuo() {
   unlockAudio(); keepAwake(true);
   $("duoBtn").textContent = "■ Stop"; $("duoBtn").classList.add("stop");
   setDuoState("Starting…");
-  duoPump();
+  if (pumpNow) duoPump();
+  return true;
 }
 function stopDuo(why = "Stopped. Press Start to carry on.") {
   if (duo.inFlight) send({ type: "interrupt" });
   clearTimeout(duo.retryTimer); clearTimeout(duo.nextCallTimer); duo.nextCallTimer = null;
   turnId++; duo.inFlight = null; duo.running = false; duo.unspoken = [];
+  endPause(); stopJumpMic();
   stopSpeaking(); keepAwake(false);
   document.querySelectorAll("#duoLog .speaking").forEach(el => el.classList.remove("speaking"));
   setHead("head0", sc().roles[0]); setHead("head1", sc().roles[1]);
@@ -628,6 +645,105 @@ function stopDuo(why = "Stopped. Press Start to carry on.") {
 }
 showScenario();
 $("duoBtn").onclick = () => (duo.running ? stopDuo() : startDuo());
+
+// ============ Jumping in (Listen mode) ============
+// Start typing in the box or tap 🎤 and both AIs stop at once. Say or type something and the one
+// you cut off answers you, then they carry on. Their transcript keeps only what was actually
+// spoken, so they know exactly where you interrupted.
+function pauseDuo() {
+  if (!duo.running || duo.paused) return;
+  duo.paused = true; duo.answer = undefined;
+  clearTimeout(duo.retryTimer); clearTimeout(duo.nextCallTimer); duo.nextCallTimer = null;
+  const turns = [...duo.unspoken]; if (duo.inFlight) turns.push(duo.inFlight);
+  if (duo.inFlight) send({ type: "interrupt" });
+  turnId++; duo.inFlight = null; duo.unspoken = [];
+  stopSpeaking();
+  for (const t of turns) {
+    if (t.speaker == null) continue;
+    const said = t.said.trim();
+    if (!said) { // not heard yet: forget it
+      t.bubble?.remove();
+      const i = duo.lines.indexOf(t.line); if (i >= 0) { duo.lines.splice(i, 1); duo.total--; }
+      continue;
+    }
+    if (said.length < t.text.trim().length || !t.line) { // cut off mid-line
+      t.bubble.body.textContent = said; t.bubble.classList.add("cut");
+      if (t.line) t.line.text = said + " —"; else { t.line = { speaker: t.speaker, text: said + " —" }; duo.lines.push(t.line); duo.total++; }
+      duo.answer = t.speaker; // the one you cut off answers you
+    }
+  }
+  document.querySelectorAll("#duoLog .speaking").forEach(el => el.classList.remove("speaking"));
+  setHead("head0", "Listening to you"); setHead("head1", "Listening to you");
+  setDuoState("Paused: they're listening. Say or type something, or press ▶ Carry on.");
+  $("jumpGo").hidden = false;
+  armPauseTimeout();
+}
+// If you jump in but then say nothing, they carry on by themselves after a while.
+function armPauseTimeout() {
+  clearTimeout(duo.pauseTimer);
+  duo.pauseTimer = setTimeout(() => { if (duo.paused && !jumpListening && !$("jumpText").value.trim()) resumeDuo(); }, 25000);
+}
+function endPause() { duo.paused = false; clearTimeout(duo.pauseTimer); $("jumpGo").hidden = true; }
+function resumeDuo() {
+  if (!duo.paused) return;
+  endPause(); stopJumpMic();
+  setDuoState("Carrying on…");
+  duoPump();
+}
+function sendJump(text) {
+  text = (text ?? $("jumpText").value).trim();
+  $("jumpText").value = "";
+  if (!text) return resumeDuo();
+  if (!duo.running) { if (!startDuo(false)) { $("jumpText").value = text; return; } }
+  else pauseDuo();
+  unlockAudio();
+  duo.lines.push({ speaker: 2, text }); duo.total++;
+  addMsg("duoLog", "you", text, "You");
+  if (duo.scenario === "support" && duo.lines.length < MAX_CALL_LINES) duo.callOver = false; // they answer you first
+  endPause(); stopJumpMic();
+  setDuoState("They heard you…");
+  duoPump();
+}
+$("jumpText").addEventListener("input", () => { if ($("jumpText").value.trim()) pauseDuo(); armPauseTimeout(); });
+$("jumpText").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); sendJump(); }
+  else if (e.key === "Escape") { $("jumpText").value = ""; resumeDuo(); }
+});
+$("jumpSend").onclick = () => sendJump();
+$("jumpGo").onclick = () => { $("jumpText").value = ""; resumeDuo(); };
+
+// Jumping in by voice: one sentence at a time. The mic is only on while 🎤 is lit, so it
+// never picks up the AIs' own voices.
+let jrec = null, jumpListening = false;
+if (window.isSecureContext && SR) {
+  jrec = new SR();
+  jrec.continuous = false; jrec.interimResults = true;
+  jrec.lang = navigator.language || "en-US";
+  jrec.onresult = (e) => {
+    let text = "", final = false;
+    for (let i = 0; i < e.results.length; i++) { text += e.results[i][0].transcript; if (e.results[i].isFinal) final = true; }
+    $("jumpText").value = text;
+    if (final) sendJump(text);
+  };
+  jrec.onstart = () => { jumpListening = true; $("jumpMic").classList.add("on"); if (duo.paused) setDuoState("Listening to you… speak now."); };
+  jrec.onend = () => {
+    jumpListening = false; $("jumpMic").classList.remove("on");
+    if (duo.paused) { setDuoState("Paused: didn't catch that. Tap 🎤 to try again, type, or press ▶ Carry on."); armPauseTimeout(); }
+  };
+  jrec.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") setDuoState("Microphone permission was denied. You can still type to jump in.");
+  };
+} else {
+  $("jumpMic").hidden = true;
+}
+function stopJumpMic() { if (jrec && jumpListening) jrec.abort(); }
+$("jumpMic").onclick = () => {
+  if (!jrec) return;
+  if (jumpListening) { stopJumpMic(); return; }
+  if (!duo.running && !startDuo(false)) return;
+  pauseDuo();
+  try { jrec.start(); } catch {}
+};
 
 connect();
 </script>
