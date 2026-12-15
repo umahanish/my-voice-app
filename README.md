@@ -4,6 +4,7 @@ Two small web apps that work together, with two ways to use them:
 
 - **🗣️ Talk to the AI:** have a spoken conversation with an AI that sounds like a friend on the phone.
 - **🎧 Listen to two AIs:** pick a topic (like *AI 2027*) and listen while two AI personas, **Maya** and **Leo**, talk it through, each in their own voice. Their transcript appears side by side in two columns.
+- **🎧 Customer support calls:** in Listen mode, switch the scenario to *Customer support* and listen to Priya, a support agent at a made-up company called Acme Connect, take one customer call after another (billing, broken internet, lost parcels and more). Each call has a different customer with their own mood and problem. When a call ends, the next caller rings in.
 
 The two apps:
 
@@ -155,6 +156,19 @@ What the Listen screen looks like (example lines):
 └──────────────────────────────────────────┴──────────────────────────────────────────┘
 ```
 
+**Customer support scenario.** Same screen, but the left column is the agent (Priya) and the right column is whoever is calling. Each call runs like this:
+
+```mermaid
+flowchart LR
+    A[📞 New call<br/>new customer + new issue] --> B[Priya answers]
+    B --> C[Customer and Priya<br/>talk it through]
+    C --> D{Call finished?<br/>goodbye said, or 30 lines}
+    D -- no --> C
+    D -- yes --> E[Short pause] --> A
+```
+
+The AI marks the end of a call with a hidden `[END CALL]` tag. The server removes it, so it's never shown or spoken. A call also ends after 30 lines so none drag on. Calls continue one after another until you press ■ Stop.
+
 ### What the Voice Caller is doing at any moment
 
 ```mermaid
@@ -240,7 +254,7 @@ If something is missing (Ollama not open, no model downloaded), the terminal and
 ### Using the app
 
 1. **Talk mode:** tap 🎤, allow microphone access, and talk. The AI answers out loud and then listens again.
-2. **Listen mode:** choose the 🎧 tab, pick or type a topic, and press ▶ Start listening.
+2. **Listen mode:** choose the 🎧 tab, then pick a scenario: **👥 Friends chat** (pick or type a topic) or **🎧 Customer support calls** (pick the first caller's problem, or leave it empty for a random one). Press ▶ Start listening.
 3. Optional: open **/dashboard** (for example http://localhost:3001/dashboard) to watch the transcript from the agent's side.
 
 The caller can also run as its own app on port 3000 (`cd caller && npm start`), talking to the agent on port 3001.
@@ -288,11 +302,11 @@ The caller connects to `ws://localhost:3001/talk` and they exchange JSON:
 |---|---|---|
 | Caller → Agent | `{"type":"utterance","id":3,"text":"…"}` | Something you said (`id` numbers each turn) |
 | Caller → Agent | `{"type":"interrupt"}` | You talked over the AI (or pressed Stop); cancel the current reply |
-| Caller → Agent | `{"type":"duo_next","id":7,"topic":"…","lines":[{"speaker":0,"text":"…"}]}` | Listen mode: write the next line. Whoever didn't speak last (0 = Maya, 1 = Leo) talks next |
-| Agent → Caller | `{"type":"duo_speaker","id":7,"speaker":1,"name":"Leo"}` | Listen mode: who is about to talk |
+| Caller → Agent | `{"type":"duo_next","id":7,"scenario":"friends","call":1,"topic":"…","lines":[{"speaker":0,"text":"…"}]}` | Listen mode: write the next line. Whoever didn't speak last talks next (0 = Maya or Priya, 1 = Leo or the customer). `scenario` is `friends` or `support`; `call` numbers the support calls; `lines` holds only the current call |
+| Agent → Caller | `{"type":"duo_speaker","id":7,"speaker":1,"name":"Leo","other":"Maya"}` | Listen mode: who is about to talk |
 | Agent → Caller | `{"type":"searching","id":3}` | The AI is looking something up on the web |
 | Agent → Caller | `{"type":"delta","id":3,"text":"…"}` | The next piece of the AI's reply |
-| Agent → Caller | `{"type":"done","id":3}` | The reply is finished (`"interrupted":true` if cut off) |
+| Agent → Caller | `{"type":"done","id":3}` | The reply is finished (`"interrupted":true` if cut off; `"ended":true` when a support call just ended) |
 | Agent → Caller | `{"type":"error","id":3,"text":"…"}` | Something went wrong; the caller speaks this message |
 
 The dashboard connects with `?role=watch` and only receives a copy of the conversation.
@@ -306,7 +320,11 @@ The dashboard connects with `?role=watch` and only receives a copy of the conver
 | The AI's personality and speaking style (Talk mode) | `TALK_PROMPT` in `ai-agent/server.js` |
 | Maya and Leo's names and personalities | `PERSONAS` in `ai-agent/server.js` |
 | Rules for sounding natural when spoken | `VOICE_RULES` in `ai-agent/server.js` |
-| Topic suggestions in Listen mode | `TOPICS` in `caller/public/index.html` |
+| Topic suggestions in Listen mode | `FRIEND_TOPICS` in `caller/public/index.html` |
+| Support company and agent name | `COMPANY` and `AGENT` in `ai-agent/server.js` |
+| Support customers (names and moods) | `CUSTOMERS` in `ai-agent/server.js` |
+| Support call problems | `SUPPORT_ISSUES` in both `ai-agent/server.js` and `caller/public/index.html` |
+| Longest support call | `MAX_CALL_LINES` in `caller/public/index.html` |
 | Turn off web search | Remove `tools: TOOLS` in `ai-agent/server.js` |
 | Which Claude model | `CLAUDE_MODEL=… npm start` (see Run it) |
 | How hard Claude thinks | `output_config.effort` in `ai-agent/server.js` |

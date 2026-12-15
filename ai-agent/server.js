@@ -31,10 +31,12 @@ const aiName = () => (USE_LOCAL ? `free local model (${localModelName()})` : `Cl
 // ---------------------------------------------------------------------------
 // How the AI should sound. Shared by both modes.
 // ---------------------------------------------------------------------------
-const VOICE_RULES = `Because your words are spoken aloud by a text-to-speech voice:
+const SPEECH_RULES = `Because your words are spoken aloud by a text-to-speech voice:
 - Speak, don't write. Use contractions and everyday words, vary your sentence length, and sound like a person thinking out loud rather than reading an article.
 - Never use markdown, lists, headings, emoji, links, stage directions, or citation markers.
-- Say numbers, dates, symbols and abbreviations the way a person would say them out loud.
+- Say numbers, dates, symbols and abbreviations the way a person would say them out loud.`;
+
+const VOICE_RULES = `${SPEECH_RULES}
 ${USE_LOCAL ? `
 Staying honest:
 - You can't look things up. If something depends on recent events or details you're unsure of, say so naturally ("I might be out of date on this, but…") rather than making things up.` : `
@@ -77,6 +79,94 @@ Topic: ${topic}
 
 ${VOICE_RULES}`;
 
+// ---------------------------------------------------------------------------
+// Listen mode, scenario 2: a customer support call. A support agent at a made-up company
+// helps one caller after another; each call has a different customer, mood and problem.
+// ---------------------------------------------------------------------------
+const COMPANY = "Acme Connect";
+const COMPANY_ABOUT = `${COMPANY}, a made-up company that provides home internet, mobile phone plans and an online store for gadgets`;
+const AGENT = { name: "Priya" };
+const CUSTOMERS = [
+  { name: "Mark", mood: "frustrated and short on patience at first, but you calm down once someone genuinely helps" },
+  { name: "Linda", mood: "friendly and chatty, and not very confident with technology, so you need things explained simply" },
+  { name: "Raj", mood: "polite but in a hurry; you want a quick fix and say so" },
+  { name: "Sofia", mood: "a little anxious and easily confused; you sometimes ask the agent to repeat a step" },
+  { name: "Tom", mood: "calm and precise; you've already tried the obvious fixes and say what you tried" },
+  { name: "Grace", mood: "annoyed because this is your second call about the same problem" },
+  { name: "Daniel", mood: "skeptical about whether anything will actually change, but fair if the agent is honest" },
+  { name: "Aisha", mood: "cheerful and patient, with a sense of humour about the situation" },
+];
+const customerFor = (call) => CUSTOMERS[(Math.max(1, call) - 1) % CUSTOMERS.length];
+const END_RULE = `When the call is completely finished and you have both said goodbye, put [END CALL] at the very end of your final line. Never put it earlier.`;
+
+const agentPrompt = () => `You are ${AGENT.name}, an experienced, friendly customer support agent at ${COMPANY_ABOUT}. You're on a phone call with a customer. People are listening to learn what excellent customer support sounds like.
+
+Handle the call the way a skilled real agent would:
+- Answer with a warm greeting that includes the company name and your name, and ask how you can help.
+- Listen first. Acknowledge the problem and show genuine empathy, especially if they're frustrated, without over-apologizing.
+- Before changing anything on the account, verify it: ask for their name and one detail such as the account email or the last four digits of the phone number on the account.
+- Work out the cause step by step. Ask one clear question at a time, and give simple instructions one step at a time, checking each one worked.
+- Keep them informed while you work ("Give me a second to pull that up… okay, I can see it now.").
+- Be honest about what you can and can't do. Typical policies: refunds within 30 days of purchase; billing mistakes are credited back; a technician visit can be booked for the next free slot; missing parcels are investigated, then replaced or refunded; cancellations take effect at the end of the billing month.
+- Before ending, sum up what you did and what happens next, ask if there's anything else, thank them and say goodbye.
+- Keep each turn short, one to three sentences, like a real call. Never write the customer's lines or put names in front of lines.
+- ${END_RULE}
+
+${SPEECH_RULES}`;
+
+const customerPrompt = (c, issue) => `You are ${c.name}, a customer phoning ${COMPANY_ABOUT}, for help. The agent is called ${AGENT.name}.
+
+Your problem: ${issue}
+Your manner: ${c.mood}.
+
+- Behave like a real caller. Explain the problem in your own words, without giving every detail at once, and answer the agent's questions.
+- When asked for details, make up realistic but clearly fictional ones: an email like ${c.name.toLowerCase()}@example.com, order numbers, dates, what you've already tried.
+- When the agent gives you a step, say what you do and what happens. Sometimes the first fix doesn't work.
+- Let your mood change naturally with how well you're being helped.
+- Keep each turn short, one to three sentences. Never write the agent's lines or put names in front of lines.
+- ${END_RULE}
+
+${SPEECH_RULES}`;
+
+// Problems used when you don't pick one; also listed as buttons on the page.
+const SUPPORT_ISSUES = [
+  "My home internet keeps dropping out every evening",
+  "I was charged twice on my last bill",
+  "My parcel says delivered but it never arrived",
+  "I'm locked out of my online account",
+  "I want to cancel my mobile plan",
+  "The new headphones I ordered stopped working after a week",
+  "My phone has no signal at home since yesterday",
+  "I moved house and need my internet moved too",
+];
+
+// Scenario settings used by the Listen-mode handler below.
+const SCENARIOS = {
+  friends: {
+    speaker: (i) => PERSONAS[i],
+    system: (i, topic) => duoPrompt(PERSONAS[i], PERSONAS[1 - i], topic),
+    opening: (i, topic, lines, total) =>
+      lines.length === 0
+        ? `(The recording has started. Open the conversation about: ${topic}. Greet ${PERSONAS[1 - i].name} briefly and kick things off.)`
+        : total > lines.length
+          ? `(Topic: ${topic}. You two have been talking for a while; below is only the most recent part. Don't greet each other again, and bring up things you haven't covered yet.)`
+          : `(The recording has started. Topic: ${topic}.)`,
+    web: true,
+  },
+  support: {
+    // 0 = the support agent (answers the phone, so speaks first), 1 = the customer
+    speaker: (i, call) => (i === 0 ? AGENT : customerFor(call)),
+    system: (i, issue, call) => (i === 0 ? agentPrompt() : customerPrompt(customerFor(call), issue)),
+    opening: (i, issue, lines) =>
+      (i === 0
+        ? `(The phone rings: a customer is calling ${COMPANY} support. Answer the call.)`
+        : `(You've called ${COMPANY} support about your problem, and the agent has answered.)`) +
+      // Calls are cut off after 30 lines, so from line 20 both sides are nudged to wrap up.
+      (lines.length >= 20 ? " (This call has gone on for a while: start wrapping it up naturally and say goodbye soon.)" : ""),
+    web: false,
+  },
+};
+
 // The date changes daily, so it goes in its own block after the stable prompt.
 const todayLine = () =>
   `Today's date is ${new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}.`;
@@ -97,7 +187,7 @@ function streamReply(args) {
   return USE_LOCAL ? streamLocalReply(args) : streamClaudeReply(args);
 }
 
-async function streamClaudeReply({ system, messages, onText, onSearch, signal }) {
+async function streamClaudeReply({ system, messages, onText, onSearch, signal, web = true }) {
   const added = [];
   let text = "";
   let containerId; // web search runs in a container; keep it across resumes
@@ -115,7 +205,7 @@ async function streamClaudeReply({ system, messages, onText, onSearch, signal })
           { type: "text", text: system, cache_control: { type: "ephemeral" } }, // caches the instructions
           { type: "text", text: todayLine() },
         ],
-        tools: TOOLS,
+        ...(web ? { tools: TOOLS } : {}),
         ...(containerId ? { container: containerId } : {}),
         messages: [...messages, ...added],
       },
@@ -164,18 +254,32 @@ function explainError(err) {
   return `The AI had a problem: ${msg.slice(0, 200)}`;
 }
 
-// Build one persona's view of the Listen-mode transcript: their own lines are
-// "assistant", the other persona's lines are "user".
-function duoMessages(meIndex, topic, lines, total) {
-  const other = PERSONAS[1 - meIndex];
-  const messages = [{
-    role: "user",
-    content: lines.length === 0
-      ? `(The recording has started. Open the conversation about: ${topic}. Greet ${other.name} briefly and kick things off.)`
-      : total > lines.length
-        ? `(Topic: ${topic}. You two have been talking for a while; below is only the most recent part. Don't greet each other again, and bring up things you haven't covered yet.)`
-        : `(The recording has started. Topic: ${topic}.)`,
-  }];
+// Support calls end with "[END CALL]". It must not be shown or spoken, and it can arrive split
+// across streamed pieces, so text from a "[" onward is held back until it's clear what it is.
+function endOfCallFilter() {
+  const MARK = /\[\s*end[\s_-]*call\s*\]/i;
+  let held = "";
+  const f = {
+    ended: false,
+    push(t) {
+      held += t;
+      const m = held.match(MARK);
+      if (m) { f.ended = true; const out = held.slice(0, m.index); held = held.slice(m.index + m[0].length); return out; }
+      const i = held.lastIndexOf("[");
+      if (i >= 0 && !held.slice(i).includes("]") && held.length - i < 16) { const out = held.slice(0, i); held = held.slice(i); return out; }
+      const out = held; held = ""; return out;
+    },
+    flush() {
+      const out = held.replace(MARK, () => { f.ended = true; return ""; }); held = ""; return out;
+    },
+  };
+  return f;
+}
+
+// Build one speaker's view of the Listen-mode transcript: their own lines are
+// "assistant", the other speaker's lines are "user".
+function duoMessages(scenario, meIndex, topic, lines, total) {
+  const messages = [{ role: "user", content: scenario.opening(meIndex, topic, lines, total) }];
   for (const line of lines) {
     const role = line.speaker === meIndex ? "assistant" : "user";
     const last = messages[messages.length - 1];
@@ -259,29 +363,41 @@ wss.on("connection", (ws, req) => {
       return;
     }
 
-    // ---- Listen mode: the next line in a conversation between Maya and Leo ----
+    // ---- Listen mode: the next line of a two-AI conversation ----
     // The caller sends the transcript so far; whoever didn't speak last talks next.
-    if (msg.type === "duo_next" && msg.topic?.trim()) {
+    // Scenarios: "friends" (Maya and Leo chat about a topic) or "support" (a support call).
+    if (msg.type === "duo_next" && (msg.topic?.trim() || msg.scenario === "support")) {
       current?.abort();
       const controller = (current = new AbortController());
       const turnId = msg.id;
-      const topic = msg.topic.trim().slice(0, 300);
+      const scenarioName = SCENARIOS[msg.scenario] ? msg.scenario : "friends";
+      const scenario = SCENARIOS[scenarioName];
+      const call = Math.max(1, Number(msg.call) || 1);
+      const topic = (msg.topic || "").trim().slice(0, 300) || SUPPORT_ISSUES[(call - 1) % SUPPORT_ISSUES.length];
       const lines = (Array.isArray(msg.lines) ? msg.lines : [])
         .filter((l) => (l?.speaker === 0 || l?.speaker === 1) && typeof l.text === "string" && l.text.trim())
         .slice(-60); // keep the last 60 lines
       const speaker = lines.length ? 1 - lines[lines.length - 1].speaker : 0;
-      const me = PERSONAS[speaker], other = PERSONAS[1 - speaker];
-      send({ type: "duo_speaker", id: turnId, speaker, name: me.name });
+      const me = scenario.speaker(speaker, call);
+      if (scenarioName === "support" && lines.length === 0) broadcast({ type: "status", text: `📞 Call ${call}: ${customerFor(call).name}: ${topic}` });
+      send({ type: "duo_speaker", id: turnId, speaker, name: me.name, other: scenario.speaker(1 - speaker, call).name });
       broadcast({ type: "speaker", name: me.name, speaker });
+      const hideEnd = endOfCallFilter();
       try {
         await streamReply({
-          system: duoPrompt(me, other, topic),
-          messages: duoMessages(speaker, topic, lines, Number(msg.total) || lines.length),
+          system: scenario.system(speaker, topic, call),
+          messages: duoMessages(scenario, speaker, topic, lines, Number(msg.total) || lines.length),
+          web: scenario.web,
           signal: controller.signal,
-          onText: (t) => { send({ type: "delta", id: turnId, text: t }); broadcast({ type: "delta", text: t }); },
+          onText: (t) => {
+            t = hideEnd.push(t);
+            if (t) { send({ type: "delta", id: turnId, text: t }); broadcast({ type: "delta", text: t }); }
+          },
           onSearch: () => { send({ type: "searching", id: turnId }); broadcast({ type: "status", text: `${me.name} is checking the web…` }); },
         });
-        send({ type: "done", id: turnId });
+        const rest = hideEnd.flush();
+        if (rest) { send({ type: "delta", id: turnId, text: rest }); broadcast({ type: "delta", text: rest }); }
+        send({ type: "done", id: turnId, ended: hideEnd.ended });
         broadcast({ type: "done" });
       } catch (err) {
         if (controller.signal.aborted) {

@@ -54,6 +54,13 @@
   .row button, .big { padding: 9px 16px; border: 0; border-radius: 8px; background: #1b1d22; color: #fff; font: inherit; cursor: pointer; }
   .big { display: block; margin: 12px auto 4px; padding: 12px 28px; font-size: 17px; border-radius: 999px; background: #2f6fed; }
   .big.stop { background: #e5484d; }
+  .scen { display: inline-flex; gap: 4px; background: #e8eaf0; padding: 3px; border-radius: 10px; margin-bottom: 10px; align-self: flex-start; flex-wrap: wrap; }
+  .scen button { border: 0; background: transparent; padding: 6px 12px; border-radius: 8px; font: inherit; font-size: 14px; cursor: pointer; color: #4a4f5a; }
+  .scen button.on { background: #fff; color: #1b1d22; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .call-divider { grid-column: 1 / -1; text-align: center; font-size: 13px; color: #6a6f7a; margin: 14px 0 4px; display: flex; align-items: center; gap: 10px; }
+  .call-divider::before, .call-divider::after { content: ""; flex: 1; border-top: 1px dashed #c9ccd4; }
+  .call-divider b { color: #1b1d22; }
+  .call-divider.done { opacity: .7; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .chips button { border: 1px solid #d5d8de; background: #fff; border-radius: 999px; padding: 4px 10px; font-size: 13px; cursor: pointer; }
   details { margin-top: 12px; font-size: 14px; color: #6a6f7a; }
@@ -85,10 +92,14 @@
     <form class="row" id="typeForm"><input id="typeBox" placeholder="…or type a message" autocomplete="off"><button>Send</button></form>
   </section>
 
-  <!-- Listen mode: Maya and Leo talk to each other -->
+  <!-- Listen mode: two AIs talk to each other (friends chatting, or customer support calls) -->
   <section id="listenView" hidden style="flex-direction:column;flex:1">
-    <p class="sub">Pick a topic and listen to Maya and Leo talk it through, each in their own voice.</p>
-    <div class="row"><input id="topic" value="AI 2027: the forecast that superhuman AI could arrive by 2027"></div>
+    <div class="scen" id="scen">
+      <button type="button" data-s="friends" class="on">👥 Friends chat</button>
+      <button type="button" data-s="support">🎧 Customer support calls</button>
+    </div>
+    <p class="sub" id="listenSub"></p>
+    <div class="row"><input id="topic" autocomplete="off"></div>
     <div class="chips" id="chips"></div>
     <button class="big" id="duoBtn">▶ Start listening</button>
     <div class="state" id="duoState"></div>
@@ -102,8 +113,8 @@
   <details>
     <summary>Settings</summary>
     <label>Agent address <input type="text" id="agentUrl"></label>
-    <label>AI voice (Talk mode and Maya) <select id="voice0"></select></label>
-    <label>Leo's voice <select id="voice1"></select></label>
+    <label>First voice (Talk mode AI, Maya, Priya) <select id="voice0"></select></label>
+    <label>Second voice (Leo, customers) <select id="voice1"></select></label>
     <label>Speaking speed <input type="range" id="rate" min="0.8" max="1.3" step="0.05"></label>
     <label><input type="checkbox" id="bargeIn"> Talk mode: let me interrupt the AI while it talks (use headphones, or it may hear itself)</label>
   </details>
@@ -164,6 +175,12 @@ function speak(text, who = 0) {
   u.rate = Number($("rate").value) || 1;
   // If both people ended up with the same voice, change the pitch so they still sound different.
   if ($("voice0").value === $("voice1").value) u.pitch = who ? 0.85 : 1.15;
+  // Support calls: each customer sounds a little different.
+  if (mode === "listen" && duo.scenario === "support" && who === 1) {
+    const cv = speechSynthesis.getVoices().find(v => v.name === customerVoiceName());
+    if (cv) u.voice = cv;
+    u.pitch = customerPitch();
+  }
   speakingCount++;
   // Some phones (mainly Android) occasionally never fire "end". A watchdog makes sure the
   // conversation carries on anyway; it's restarted when the sentence actually starts.
@@ -402,28 +419,110 @@ $("talk").onclick = () => {
 $("typeForm").onsubmit = (e) => { e.preventDefault(); unlockAudio(); sendUtterance($("typeBox").value); $("typeBox").value = ""; };
 
 // ===================================================================
-// LISTEN MODE: Maya and Leo talk to each other
+// LISTEN MODE: two AIs talk to each other
+//   friends: Maya and Leo chat about a topic, nonstop.
+//   support: Priya, a support agent at a made-up company, takes one customer call after another.
 // ===================================================================
-const NAMES = ["Maya", "Leo"];
 // [button label, topic sent to the AI]
-const TOPICS = [["AI 2027", "AI 2027: the forecast that superhuman AI could arrive by 2027"], ["Will AI take our jobs?"], ["Life on other planets?", "Is there life on other planets?"], ["Learning a new language", "The best way to learn a new language"], ["A four-day work week?", "Should we move to a four-day work week?"]];
-$("chips").innerHTML = TOPICS.map(([label, topic]) => `<button type="button" data-topic="${topic || label}">${label}</button>`).join("");
-$("chips").onclick = (e) => { if (e.target.dataset.topic) $("topic").value = e.target.dataset.topic; };
+const FRIEND_TOPICS = [["AI 2027", "AI 2027: the forecast that superhuman AI could arrive by 2027"], ["Will AI take our jobs?"], ["Life on other planets?", "Is there life on other planets?"], ["Learning a new language", "The best way to learn a new language"], ["A four-day work week?", "Should we move to a four-day work week?"]];
+const SUPPORT_ISSUES = [
+  ["Internet keeps dropping", "My home internet keeps dropping out every evening"],
+  ["Charged twice", "I was charged twice on my last bill"],
+  ["Parcel never arrived", "My parcel says delivered but it never arrived"],
+  ["Locked out of account", "I'm locked out of my online account"],
+  ["Cancel my plan", "I want to cancel my mobile plan"],
+  ["Faulty headphones", "The new headphones I ordered stopped working after a week"],
+  ["No phone signal", "My phone has no signal at home since yesterday"],
+  ["Moving house", "I moved house and need my internet moved too"],
+];
+const SCEN = {
+  friends: {
+    names: ["Maya", "Leo"], roles: ["Tech researcher · upbeat", "History teacher · skeptic"], avatars: ["👩‍🔬", "👨‍🏫"],
+    sub: "Pick a topic and listen to Maya and Leo talk it through, each in their own voice.",
+    placeholder: "Type a topic", topic: FRIEND_TOPICS[0][1], topics: FRIEND_TOPICS,
+  },
+  support: {
+    names: ["Priya", "Customer"], roles: ["Support agent · Acme Connect", "Calling in"], avatars: ["🎧", "📞"],
+    sub: "Listen to Priya, a support agent at Acme Connect (a made-up company), help one caller after another. Pick the first caller's problem, or leave it empty for a random one.",
+    placeholder: "First caller's problem (leave empty for a random one)", topic: "", topics: SUPPORT_ISSUES,
+  },
+};
+const MAX_CALL_LINES = 30; // a support call that hasn't ended by then makes way for the next caller
 
 const duo = {
+  scenario: "friends",
   running: false,
-  lines: [],          // [{speaker, text}] finished turns, sent back to the agent each time
+  lines: [],          // [{speaker, text}] finished turns (of the current call), sent back to the agent each time
   inFlight: null,     // the turn being written right now: {speaker, text, bubble, split, lastU}
   unspoken: [],       // finished turns whose voice hasn't finished yet
-  total: 0,           // how many lines have been said in this conversation
+  total: 0,           // how many lines have been said in this conversation (or call)
   errors: 0,          // failures in a row (it retries instead of stopping)
+  names: ["Maya", "Leo"],
+  call: 0, issue: "", callOver: false, divider: null, nextCallTimer: null, // support calls
 };
 const setDuoState = (t) => { $("duoState").textContent = t; };
+const sc = () => SCEN[duo.scenario];
+
+function showScenario() {
+  const c = sc();
+  document.querySelectorAll("#scen button").forEach(b => b.classList.toggle("on", b.dataset.s === duo.scenario));
+  $("listenSub").textContent = c.sub;
+  $("topic").placeholder = c.placeholder;
+  $("topic").value = c.topic;
+  $("chips").innerHTML = c.topics.map(([label, topic]) => `<button type="button" data-topic="${topic || label}">${label}</button>`).join("");
+  duo.names = [...c.names];
+  for (const i of [0, 1]) {
+    $("head" + i).querySelector(".av").textContent = c.avatars[i];
+    $("head" + i).querySelector(".who").textContent = c.names[i];
+    setHead("head" + i, c.roles[i]);
+  }
+}
+$("chips").onclick = (e) => { if (e.target.dataset.topic) $("topic").value = e.target.dataset.topic; };
+$("scen").onclick = (e) => {
+  const s = e.target.dataset?.s; if (!s || s === duo.scenario) return;
+  if (duo.running) stopDuo();
+  duo.scenario = s; resetConversation(); showScenario(); setDuoState("");
+};
+function resetConversation() {
+  duo.lines = []; duo.total = 0; duo.call = 0; duo.callOver = false; duo.divider = null;
+  $("duoLog").innerHTML = ""; rows.duoLog = 0; duo.topic = null;
+}
+
+// ---- Support calls: each call is a fresh conversation with a new customer and problem ----
+function randomIssue(except) {
+  const options = SUPPORT_ISSUES.map(([, t]) => t).filter(t => t !== except);
+  return options[Math.floor(Math.random() * options.length)];
+}
+function startCall(issue) {
+  duo.call++; duo.issue = issue; duo.lines = []; duo.total = 0; duo.callOver = false;
+  duo.names = [...SCEN.support.names];
+  $("head1").querySelector(".who").textContent = "Customer";
+  duo.divider?.classList.add("done");
+  const d = document.createElement("div");
+  d.className = "call-divider";
+  rows.duoLog = (rows.duoLog || 0) + 1; d.style.gridRow = String(rows.duoLog);
+  d.innerHTML = `<span>📞 <b>Call ${duo.call}</b> · <span class="who"></span>${issue}</span>`;
+  $("duoLog").appendChild(d); followLatest(d);
+  duo.divider = d;
+}
+// Customers alternate between men and women; give women a different voice from Priya's when the device has one.
+function customerVoiceName() {
+  if (duo.call % 2 === 1) return $("voice1").value; // Mark, Raj, Tom, Daniel
+  const other = voiceList().find(v => FEMALE.test(v.name) && v.name !== $("voice0").value);
+  return other ? other.name : $("voice1").value;
+}
+const customerPitch = () => [1, 1.08, 0.94, 1.12, 0.9, 1.04, 0.97, 1.1][(duo.call - 1) % 8];
 
 function duoMessage(m) {
   const t = duo.inFlight; if (!t) return;
   if (m.type === "duo_speaker") {
     t.speaker = m.speaker;
+    duo.names[m.speaker] = m.name;
+    if (m.other) duo.names[1 - m.speaker] = m.other;
+    if (duo.scenario === "support") {
+      $("head1").querySelector(".who").textContent = duo.names[1];
+      const who = duo.divider?.querySelector(".who"); if (who && !who.textContent) who.textContent = duo.names[1] + ": ";
+    }
     t.bubble = addMsg("duoLog", "p" + m.speaker, "", m.name, m.speaker);
     t.split = sentenceSplitter((s) => { const u = speak(s, t.speaker); if (u) { t.lastU = u; u.addEventListener("start", () => highlight(t.bubble)); } });
     if (!speakingCount) { setDuoState(`${m.name} is thinking…`); setHead("head" + m.speaker, "Thinking…"); }
@@ -432,15 +531,17 @@ function duoMessage(m) {
     followLatest(t.bubble);
     t.split.push(m.text);
   } else if (m.type === "searching") {
-    if (!speakingCount) { setDuoState(`${NAMES[t.speaker]} is checking the web…`); setHead("head" + t.speaker, "Checking the web…"); }
+    if (!speakingCount) { setDuoState(`${duo.names[t.speaker]} is checking the web…`); setHead("head" + t.speaker, "Checking the web…"); }
   } else if (m.type === "done") {
     t.split?.flush();
     if (t.text.trim()) { duo.lines.push({ speaker: t.speaker, text: t.text.trim() }); duo.unspoken.push(t); duo.total++; }
+    else t.bubble?.remove();
     duo.errors = 0;
+    if (duo.scenario === "support" && (m.ended || duo.lines.length >= MAX_CALL_LINES)) duo.callOver = true;
     // The conversation can run for hours: keep only the recent part in memory and on the page.
     // (Always drop 30 at a time, so the chunks sent below keep lining up.)
     if (duo.lines.length >= 150) duo.lines.splice(0, 30);
-    const bubbles = $("duoLog").querySelectorAll(".msg");
+    const bubbles = $("duoLog").querySelectorAll(".msg, .call-divider");
     for (let i = 0; i < bubbles.length - 150; i++) bubbles[i].remove();
     duo.inFlight = null;
     duoPump();
@@ -455,7 +556,7 @@ function highlight(bubble) {
   document.querySelectorAll("#duoLog .speaking").forEach(el => el.classList.remove("speaking"));
   bubble.classList.add("speaking");
   const who = bubble.classList.contains("p1") ? 1 : 0;
-  setDuoState(`${NAMES[who]} is talking…`);
+  setDuoState(`${duo.names[who]} is talking…`);
   setHead("head" + who, "Talking", true);
   setHead("head" + (1 - who), "Listening");
 }
@@ -466,6 +567,14 @@ function duoPump() {
   if (!duo.running) return;
   duo.unspoken = duo.unspoken.filter(t => t.lastU && !t.lastU.ended);
   if (duo.inFlight || duo.unspoken.length > 1) return;
+  if (duo.scenario === "support" && duo.callOver) {
+    // Let the goodbye finish, pause a moment, then the next customer calls in.
+    if (duo.unspoken.length || duo.nextCallTimer) return;
+    setDuoState("Call ended. Next caller in a moment…");
+    setHead("head0", "Between calls"); setHead("head1", "Hung up");
+    duo.nextCallTimer = setTimeout(() => { duo.nextCallTimer = null; if (duo.running) { startCall(randomIssue(duo.issue)); duoPump(); } }, 2500);
+    return;
+  }
   // No limit: they keep talking until you press Stop. Only the recent part is sent (30 to 60
   // lines, plus how many there have been), so long conversations stay fast. The starting line
   // only moves forward 30 at a time, so most requests begin the same way and the AI's
@@ -474,7 +583,8 @@ function duoPump() {
   const start = n <= 60 ? 0 : Math.floor((n - 30) / 30) * 30;
   turnId++;
   duo.inFlight = { speaker: null, text: "", bubble: null, split: null, lastU: null };
-  if (!send({ type: "duo_next", id: turnId, topic: $("topic").value, lines: duo.lines.slice(start), total: duo.total })) {
+  const topic = duo.scenario === "support" ? duo.issue : $("topic").value;
+  if (!send({ type: "duo_next", id: turnId, scenario: duo.scenario, call: duo.call, topic, lines: duo.lines.slice(start), total: duo.total })) {
     duo.inFlight = null;
     retryDuo("Can't reach the AI agent");
   }
@@ -493,9 +603,13 @@ function retryDuo(why) {
 }
 
 function startDuo() {
-  if (!$("topic").value.trim()) { $("topic").focus(); return; }
+  const topic = $("topic").value.trim();
+  if (duo.scenario === "friends" && !topic) { $("topic").focus(); return; }
   // A new topic starts a new conversation; the same topic carries on where it left off.
-  if (duo.topic !== $("topic").value) { duo.lines = []; duo.total = 0; $("duoLog").innerHTML = ""; rows.duoLog = 0; duo.topic = $("topic").value; }
+  if (duo.topic !== topic) {
+    resetConversation(); duo.topic = topic;
+    if (duo.scenario === "support") startCall(topic || randomIssue());
+  }
   duo.running = true; duo.unspoken = []; duo.errors = 0;
   unlockAudio(); keepAwake(true);
   $("duoBtn").textContent = "■ Stop"; $("duoBtn").classList.add("stop");
@@ -504,14 +618,15 @@ function startDuo() {
 }
 function stopDuo(why = "Stopped. Press Start to carry on.") {
   if (duo.inFlight) send({ type: "interrupt" });
-  clearTimeout(duo.retryTimer);
+  clearTimeout(duo.retryTimer); clearTimeout(duo.nextCallTimer); duo.nextCallTimer = null;
   turnId++; duo.inFlight = null; duo.running = false; duo.unspoken = [];
   stopSpeaking(); keepAwake(false);
   document.querySelectorAll("#duoLog .speaking").forEach(el => el.classList.remove("speaking"));
-  setHead("head0", "Tech researcher · upbeat"); setHead("head1", "History teacher · skeptic");
+  setHead("head0", sc().roles[0]); setHead("head1", sc().roles[1]);
   $("duoBtn").textContent = "▶ Start listening"; $("duoBtn").classList.remove("stop");
   setDuoState(why);
 }
+showScenario();
 $("duoBtn").onclick = () => (duo.running ? stopDuo() : startDuo());
 
 connect();
