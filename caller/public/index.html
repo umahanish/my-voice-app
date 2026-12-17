@@ -78,6 +78,17 @@
   details { margin-top: 12px; font-size: 14px; color: #6a6f7a; }
   label { display: block; margin: 6px 0; }
   select, details input[type=text] { width: 100%; padding: 6px 8px; }
+  /* Explain it */
+  .row textarea { flex: 1; padding: 9px 11px; border: 1px solid #d5d8de; border-radius: 8px; font: inherit; resize: vertical; min-height: 42px; max-height: 220px; }
+  .drop { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; margin-top: 8px; padding: 10px; border: 1.5px dashed #c9ccd4; border-radius: 10px; color: #4a4f5a; font-size: 14px; cursor: pointer; background: #fff; text-align: center; }
+  .drop small { color: #9aa0aa; }
+  .drop.over { border-color: #2f6fed; background: #e8eefc; }
+  .src { margin-top: 10px; background: #fff; border: 1px solid #e3e5ea; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+  .src .t { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; } .src .m { color: #6a6f7a; } .src .warn { color: #b46b06; }
+  .jump #askMic { background: #e8eefc; color: #1b1d22; font-size: 16px; padding: 6px 12px; }
+  .jump #askMic.on { background: #e5484d; color: #fff; }
+  .jump #askGo { background: #e8eaf0; color: #1b1d22; }
+  .big:disabled { opacity: .5; cursor: default; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -88,6 +99,7 @@
   <div class="tabs">
     <button id="tabTalk" class="on">🗣️ Talk to the AI</button>
     <button id="tabListen">🎧 Listen to two AIs</button>
+    <button id="tabExplain">📄 Explain it</button>
   </div>
 
   <!-- Talk mode: you and the AI -->
@@ -132,13 +144,39 @@
     <div class="log cols" id="duoLog"></div>
   </section>
 
+  <!-- Explain it mode: the AI talks you through a web page, video or file, and answers your questions -->
+  <section id="explainView" hidden style="flex-direction:column;flex:1">
+    <p class="sub">Give me a web page, a YouTube video, a document or some text. I'll talk you through it: the short version, the key points, and why it matters. Jump in with a question whenever you like.</p>
+    <form class="row" id="srcForm"><textarea id="srcBox" rows="1" placeholder="Paste a link (web page, YouTube video, PDF…) or some text"></textarea><button>Load</button></form>
+    <label class="drop" id="drop">📎 Choose a file, or drop one here <small>PDF, Word, PowerPoint, text, CSV, subtitles, pictures, audio and video</small><input type="file" id="fileIn" hidden></label>
+    <div class="src" id="srcCard" hidden></div>
+    <div class="opt" style="margin-top:10px"><span>Length</span><div class="scen small" id="lengths">
+      <button type="button" data-l="short">⚡ Short (1 min)</button>
+      <button type="button" data-l="standard">Standard (3 min)</button>
+      <button type="button" data-l="long">🔍 In depth (6 min)</button>
+    </div></div>
+    <button class="big" id="exBtn" disabled>▶ Talk me through it</button>
+    <div class="state" id="exState">Load something to start.</div>
+    <div class="jump">
+      <button type="button" id="askMic" title="Ask by voice: I stop and listen">✋🎤</button>
+      <input id="askText" autocomplete="off" placeholder="Ask a question: type here and I stop to listen…">
+      <button type="button" id="askSend">Ask</button>
+      <button type="button" id="askGo" hidden>▶ Carry on</button>
+    </div>
+    <div class="heads">
+      <div class="person p0" id="headEx"><div class="av" style="background:#e8eefc">📄</div><div><div class="who">Explainer</div><div class="st">Waiting</div></div></div>
+      <div class="person" id="headExYou"><div class="av" style="background:#2f6fed22">🧑</div><div><div class="who">You</div><div class="st">Listening</div></div></div>
+    </div>
+    <div class="log cols" id="exLog"></div>
+  </section>
+
   <details>
     <summary>Settings</summary>
     <label>Agent address <input type="text" id="agentUrl"></label>
     <label>First voice (Talk mode AI, Maya, Priya) <select id="voice0"></select></label>
     <label>Second voice (Leo, customers) <select id="voice1"></select></label>
     <label>Speaking speed <input type="range" id="rate" min="0.8" max="1.3" step="0.05"></label>
-    <label><input type="checkbox" id="bargeIn"> Talk mode: let me interrupt the AI while it talks (use headphones, or it may hear itself)</label>
+    <label><input type="checkbox" id="bargeIn"> Talk and Explain it modes: let me interrupt the AI just by talking while it speaks (use headphones, or it may hear itself)</label>
   </details>
 </main>
 
@@ -253,7 +291,7 @@ async function keepAwake(on) {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
-  if (talkActive || duo.running) keepAwake(true); // the lock is dropped when the page is hidden
+  if (talkActive || duo.running || ex.running) keepAwake(true); // the lock is dropped when the page is hidden
   speechSynthesis.resume();
 });
 
@@ -305,32 +343,33 @@ function connect() {
     lastCloseMsg = msg;
     if (micUsable()) $("talkState").textContent = msg;
     $("duoState").textContent = msg;
+    if (ex.running) stopEx("Lost the connection to the AI agent. Press ▶ Carry on once it's back.");
     setTimeout(() => ws.readyState === 3 && connect(), 2000);
   };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.type === "info") { $("aiInfo").textContent = "Answering: " + m.ai; return; }
     if (m.id !== turnId) return; // an old, interrupted reply
-    (mode === "listen" ? duoMessage : talkMessage)(m);
+    (mode === "listen" ? duoMessage : mode === "explain" ? exMessage : talkMessage)(m);
   };
 }
 const send = (obj) => { if (ws?.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } return false; };
 
 // ============ Tabs ============
 let mode = "talk";
+const MODES = [["talk", "tabTalk", "talkView"], ["listen", "tabListen", "listenView"], ["explain", "tabExplain", "explainView"]];
 function setMode(m) {
   if (m === mode) return;
-  if (mode === "talk") stopTalk(); else stopDuo();
+  if (mode === "talk") stopTalk(); else if (mode === "listen") stopDuo(); else stopEx();
   mode = m;
-  $("tabTalk").classList.toggle("on", m === "talk"); $("tabListen").classList.toggle("on", m === "listen");
-  $("talkView").hidden = m !== "talk"; $("listenView").hidden = m !== "listen";
-  $("talkView").style.display = m === "talk" ? "flex" : "none";
-  $("listenView").style.display = m === "listen" ? "flex" : "none";
+  for (const [name, tab, view] of MODES) {
+    $(tab).classList.toggle("on", m === name);
+    $(view).hidden = m !== name; $(view).style.display = m === name ? "flex" : "none";
+  }
 }
-$("tabTalk").onclick = () => setMode("talk");
-$("tabListen").onclick = () => setMode("listen");
+for (const [name, tab] of MODES) $(tab).onclick = () => setMode(name);
 
-function onSpeechChange() { if (mode === "talk") talkSpeechChanged(); else duoPump(); }
+function onSpeechChange() { if (mode === "talk") talkSpeechChanged(); else if (mode === "listen") duoPump(); else exSpeechChanged(); }
 
 // ===================================================================
 // TALK MODE: you speak, the AI answers
@@ -772,6 +811,293 @@ $("jumpMic").onclick = () => {
   pauseDuo();
   try { jrec.start(); } catch {}
 };
+
+// ===================================================================
+// EXPLAIN IT: load a web page, video, file or text; the AI talks you through it
+// (the short version, the key points, why it matters) and answers your questions.
+// You can interrupt at any point: tap ✋🎤 or start typing, and it stops to listen.
+// The conversation so far (only the parts actually spoken) is sent with each request,
+// so the agent picks up exactly where it was cut off.
+// ===================================================================
+const agentHttp = () => $("agentUrl").value.replace(/^ws(s?):/, "http$1:").replace(/\/talk\/?$/, "");
+const ex = {
+  content: null,       // what's loaded: {id, title, kind, words, note, truncated, usedPercent}
+  length: ["short", "standard", "long"].includes(localStorage.exLength) ? localStorage.exLength : "standard",
+  turns: [],           // [{kind: "brief"|"q"|"a", text}] the conversation, as spoken
+  current: null,       // the reply being written or spoken: {kind, text, said, bubble, split, lastU, streamed, turn}
+  running: false,      // a briefing or an answer is under way
+  paused: false,       // stopped to listen to you; carries on by itself after a while
+  complete: false,     // the whole briefing has been spoken
+  loading: false,
+  listenFor: null,     // what the mic is listening for: "push" (✋🎤), "follow" (a follow-up question) or "barge" (talking over it)
+  askedByVoice: false,
+  resumeTimer: null,
+};
+const setExState = (t) => { $("exState").textContent = t; };
+const setExHeads = (ai, aiTalking, you, youTalking) => { setHead("headEx", ai, aiTalking); setHead("headExYou", you, youTalking); };
+const briefingStarted = () => ex.turns.some(t => t.kind === "brief");
+const canCarryOn = () => briefingStarted() && !ex.complete;
+
+// ---- Loading content ----
+async function loadSource(path, body, headers, what) {
+  if (ex.loading) return;
+  if (ex.running) stopEx();
+  ex.loading = true; updateExButton();
+  setExState(`Reading ${what}…`);
+  try {
+    const res = await fetch(agentHttp() + path, { method: "POST", headers, body });
+    const j = await res.json().catch(() => ({ error: `The AI agent answered with error ${res.status}.` }));
+    if (!res.ok || j.error) throw new Error(j.error || `The AI agent answered with error ${res.status}.`);
+    setContent(j);
+    return true;
+  } catch (err) {
+    setExState(err instanceof TypeError ? "Can't reach the AI agent. Is it running?" : err.message);
+    return false;
+  } finally { ex.loading = false; updateExButton(); }
+}
+function setContent(c) {
+  ex.content = c; ex.turns = []; ex.complete = false; ex.current = null;
+  $("exLog").innerHTML = ""; rows.exLog = 0;
+  renderCard();
+  setExState("Ready. Press ▶ to start, or ask a question first.");
+}
+// Built with textContent: titles come from the web and must never be treated as HTML.
+function renderCard() {
+  const card = $("srcCard"), c = ex.content;
+  card.hidden = !c; card.replaceChildren(); if (!c) return;
+  const line = (cls, text) => { const d = document.createElement("div"); d.className = cls; d.textContent = text; card.appendChild(d); };
+  line("t", c.title);
+  line("m", [c.kind, `${c.words.toLocaleString()} words`, c.note].filter(Boolean).join(" · "));
+  if (c.truncated) line("warn", `It's very long, so I'll use the first ${c.usedPercent}% of it.`);
+}
+$("srcForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const v = $("srcBox").value.trim(); if (!v) return;
+  const isLink = !/\s/.test(v) && (/^https?:\/\//i.test(v) || /^(www\.)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(v));
+  const body = isLink ? { url: /^https?:/i.test(v) ? v : "https://" + v, lang: navigator.language } : { text: v };
+  const what = isLink ? (/youtu\.?be/i.test(v) ? "the video's transcript" : "the page") : "your text";
+  if (await loadSource("/content/link", JSON.stringify(body), { "content-type": "application/json" }, what)) $("srcBox").value = "";
+};
+$("srcBox").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("srcForm").requestSubmit(); } });
+function loadFile(f) {
+  if (!f) return;
+  if (f.size > 25 * 1024 * 1024) { setExState("That file is bigger than 25 MB, which is more than I can read."); return; }
+  const slow = /^(audio|video)\//.test(f.type) ? " (recordings take a while to transcribe)" : "";
+  loadSource("/content/file", f, { "content-type": f.type || "application/octet-stream", "x-file-name": encodeURIComponent(f.name) }, `"${f.name}"${slow}`);
+}
+$("fileIn").onchange = (e) => { loadFile(e.target.files[0]); e.target.value = ""; };
+$("drop").addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+$("drop").addEventListener("dragleave", () => $("drop").classList.remove("over"));
+$("drop").addEventListener("drop", (e) => { e.preventDefault(); $("drop").classList.remove("over"); loadFile(e.dataTransfer.files[0]); });
+
+function markLength() { document.querySelectorAll("#lengths button").forEach(b => b.classList.toggle("on", b.dataset.l === ex.length)); }
+$("lengths").onclick = (e) => { const l = e.target.dataset?.l; if (!l) return; ex.length = l; localStorage.exLength = l; markLength(); };
+markLength();
+
+// ---- The briefing and the answers ----
+function updateExButton() {
+  $("exBtn").textContent = ex.running ? "■ Stop" : canCarryOn() ? "▶ Carry on" : ex.complete ? "↻ Start again" : "▶ Talk me through it";
+  $("exBtn").classList.toggle("stop", ex.running);
+  $("exBtn").disabled = !ex.content || ex.loading;
+}
+$("exBtn").onclick = () => {
+  if (ex.running) return stopEx();
+  if (!ex.content) return;
+  if (ex.complete) { ex.turns = []; ex.complete = false; $("exLog").innerHTML = ""; rows.exLog = 0; }
+  startEx();
+  requestEx("brief");
+};
+function startEx() { ex.running = true; unlockAudio(); keepAwake(true); updateExButton(); }
+
+// Asks the agent for the next part: "brief" carries on the briefing, "answer" answers the last question.
+function requestEx(next) {
+  clearTimeout(ex.resumeTimer); ex.paused = false; $("askGo").hidden = true;
+  turnId++;
+  const t = ex.current = { kind: next === "answer" ? "a" : "brief", text: "", said: "", bubble: null, split: null, lastU: null, streamed: false, turn: null };
+  t.split = sentenceSplitter((s) => {
+    const u = speak(s, 0); if (!u) return;
+    t.lastU = u;
+    u.addEventListener("start", () => { if (ex.current !== t) return; t.said += s.trim() + " "; exSpeaking(t); });
+  });
+  if (!send({ type: "brief_next", id: turnId, contentId: ex.content.id, next, length: ex.length, turns: ex.turns })) {
+    ex.current = null;
+    return stopEx("Can't reach the AI agent. Is it running?");
+  }
+  setExState(next === "answer" ? "Thinking about your question…" : briefingStarted() ? "Picking up where I left off…" : "Reading it through…");
+  setExHeads("Thinking…", false, "Listening", false);
+}
+function exMessage(m) {
+  const t = ex.current; if (!t) return;
+  if (m.type === "delta") {
+    t.bubble ??= addMsg("exLog", "ai", "", t.kind === "a" ? "Answer" : "Explainer", 0);
+    t.text += m.text; t.bubble.body.textContent += m.text; followLatest(t.bubble);
+    t.split.push(m.text);
+  } else if (m.type === "searching") {
+    if (!speakingCount) { setExState("Checking the web…"); setHead("headEx", "Checking the web…"); }
+  } else if (m.type === "done") {
+    if (m.interrupted) return;
+    t.split.flush(); t.streamed = true;
+    if (t.text.trim()) { t.turn = { kind: t.kind, text: t.text.trim() }; ex.turns.push(t.turn); }
+    else t.bubble?.remove();
+    exSpeechChanged();
+  } else if (m.type === "error") {
+    t.bubble?.remove(); ex.current = null;
+    if (m.code === "content_missing") { ex.content = null; ex.turns = []; ex.complete = false; renderCard(); }
+    addMsg("exLog", "err", m.detail || m.text);
+    updateExButton();
+    stopEx(m.code === "content_missing" ? "Load it again to carry on." : "Something went wrong. The reason is above.");
+  }
+}
+function exSpeaking(t) {
+  document.querySelectorAll("#exLog .speaking").forEach(el => el.classList.remove("speaking"));
+  t.bubble?.classList.add("speaking");
+  setExState(t.kind === "a" ? "Answering…" : "Talking you through it… interrupt any time.");
+  setExHeads("Talking", true, "Listening", false);
+  if ($("bargeIn").checked && !askListening) listenAsk("barge");
+}
+// Called whenever speech starts or stops: when the current part has been fully spoken, decide what's next.
+function exSpeechChanged() {
+  if (mode !== "explain" || !ex.running) return;
+  const t = ex.current;
+  if (!t || !t.streamed || (t.lastU && !t.lastU.ended)) return;
+  ex.current = null;
+  document.querySelectorAll("#exLog .speaking").forEach(el => el.classList.remove("speaking"));
+  if (t.kind === "brief") ex.complete = true;
+  if (canCarryOn()) {
+    // After an answer: a moment for a follow-up question, then back to the briefing.
+    ex.paused = true; $("askGo").hidden = false;
+    setExState("Any follow-up? Ask now, or I'll carry on in a moment.");
+    setExHeads("Waiting for you", false, "Your turn", true);
+    armResume(ex.askedByVoice ? 9000 : 6000);
+    if (ex.askedByVoice) listenAsk("follow");
+    return;
+  }
+  ex.running = false; ex.paused = false; keepAwake(false); updateExButton();
+  setExState(ex.complete ? "That's the briefing. Ask me anything about it: tap ✋🎤 or type below." : "Ask another question, or press ▶ to start the briefing.");
+  setExHeads("Waiting", false, "Your turn", false);
+  if (ex.askedByVoice) listenAsk("follow");
+}
+// Stops what's being said. The part that was already spoken stays in the conversation, marked
+// as cut off, so the agent knows exactly where it was interrupted.
+function cutCurrent() {
+  const t = ex.current; if (!t) return;
+  ex.current = null;
+  if (!t.streamed) send({ type: "interrupt" });
+  turnId++;
+  stopSpeaking();
+  t.bubble?.classList.remove("speaking");
+  const said = t.said.trim();
+  if (!said) { // nothing heard yet: forget it
+    t.bubble?.remove();
+    if (t.turn) ex.turns.splice(ex.turns.indexOf(t.turn), 1);
+    return;
+  }
+  t.bubble.body.textContent = said; t.bubble.classList.add("cut");
+  if (t.turn) t.turn.text = said + " —"; else { t.turn = { kind: t.kind, text: said + " —" }; ex.turns.push(t.turn); }
+  if (t.kind === "brief") ex.complete = false;
+}
+// You start asking: it stops talking and listens. If you then say nothing, it carries on after a while.
+function pauseEx() {
+  if (!ex.running || ex.paused) return;
+  cutCurrent();
+  ex.paused = true; $("askGo").hidden = !canCarryOn();
+  setExState("I'm listening. Ask your question" + (canCarryOn() ? ", or press ▶ Carry on." : "."));
+  setExHeads("Listening to you", false, "Your turn", true);
+  armResume(25000);
+}
+function armResume(ms) {
+  clearTimeout(ex.resumeTimer);
+  ex.resumeTimer = setTimeout(() => { if (ex.paused && !askListening && !$("askText").value.trim()) resumeEx(); }, ms);
+}
+function resumeEx() {
+  if (!canCarryOn() || (ex.running && !ex.paused)) return; // nothing to carry on, or it's already talking
+  stopAskMic();
+  if (!ex.running) startEx();
+  requestEx("brief");
+}
+function askEx(text, byVoice = false) {
+  text = (text || "").trim(); $("askText").value = "";
+  if (!text) return resumeEx();
+  if (!ex.content) { setExState("Load a link, video or file first."); return; }
+  stopAskMic();
+  if (ex.running) cutCurrent(); else startEx();
+  ex.askedByVoice = byVoice;
+  ex.turns.push({ kind: "q", text });
+  addMsg("exLog", "me", text, "You", 1);
+  requestEx("answer");
+}
+function stopEx(why = "Stopped. Press ▶ to carry on.") {
+  clearTimeout(ex.resumeTimer); stopAskMic();
+  if (!ex.running && !ex.current) return;
+  cutCurrent(); stopSpeaking();
+  ex.running = false; ex.paused = false; $("askGo").hidden = true;
+  keepAwake(false); updateExButton();
+  setExHeads("Waiting", false, "Listening", false);
+  setExState(why);
+}
+
+// ---- Asking: type, tap ✋🎤, or (with barge-in on) just start talking ----
+const CARRY_ON = /^\s*(ok(ay)?[,.]?\s*)?(carry on|continue|go on|keep going|go ahead|next|no(pe)?|no,? thanks?( you)?|that'?s (all|it|fine))[\s.!]*$/i;
+function heard(text) {
+  if (!CARRY_ON.test(text)) return askEx(text, true);
+  $("askText").value = "";
+  if (canCarryOn()) resumeEx(); else setExState("OK. Ask me anything about it whenever you like.");
+}
+let arec = null, askListening = false;
+if (window.isSecureContext && SR) {
+  arec = new SR();
+  arec.continuous = false; arec.interimResults = true;
+  arec.lang = navigator.language || "en-US";
+  arec.onresult = (e) => {
+    let text = "", final = false;
+    for (let i = 0; i < e.results.length; i++) { text += e.results[i][0].transcript; if (e.results[i].isFinal) final = true; }
+    if (!text.trim()) return;
+    if (ex.listenFor === "barge") pauseEx(); // you started talking over it
+    clearTimeout(ex.resumeTimer);
+    $("askText").value = text;
+    if (final) { ex.listenFor = null; heard(text); }
+  };
+  arec.onstart = () => { askListening = true; $("askMic").classList.add("on"); };
+  arec.onend = () => {
+    askListening = false; $("askMic").classList.remove("on");
+    const was = ex.listenFor; ex.listenFor = null;
+    if (!was) return;
+    if (was === "barge" && !ex.paused) { // nothing said: keep listening while it talks
+      if (ex.running && speakingCount > 0) setTimeout(() => { if (speakingCount > 0 && !askListening) listenAsk("barge"); }, 250);
+      return;
+    }
+    if (was === "follow") { if (ex.paused) resumeEx(); return; }
+    setExState("I didn't catch that. Tap ✋🎤 to try again, or type" + (canCarryOn() ? ", or press ▶ Carry on." : "."));
+    if (ex.paused) armResume(25000);
+  };
+  arec.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") setExState("Microphone permission was denied. You can still type your question.");
+  };
+} else {
+  $("askMic").hidden = true;
+}
+function listenAsk(kind) {
+  if (!arec) return;
+  ex.listenFor = kind;
+  if (!askListening) { try { arec.start(); } catch {} }
+}
+function stopAskMic() { ex.listenFor = null; if (arec && askListening) arec.abort(); }
+$("askMic").onclick = () => {
+  if (!arec) return;
+  if (askListening && ex.listenFor !== "barge") return stopAskMic();
+  if (!ex.content) { setExState("Load a link, video or file first."); return; }
+  unlockAudio();
+  pauseEx();
+  listenAsk("push");
+  setExState("Listening… ask your question.");
+};
+$("askText").addEventListener("input", () => { if ($("askText").value.trim()) { pauseEx(); clearTimeout(ex.resumeTimer); } else if (ex.paused) armResume(25000); });
+$("askText").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); askEx($("askText").value); }
+  else if (e.key === "Escape") { $("askText").value = ""; resumeEx(); }
+});
+$("askSend").onclick = () => askEx($("askText").value);
+$("askGo").onclick = () => { $("askText").value = ""; resumeEx(); };
 
 connect();
 </script>

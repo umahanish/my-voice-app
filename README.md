@@ -1,10 +1,11 @@
 # My Voice App: talk to an AI out loud
 
-Two small web apps that work together, with two ways to use them:
+Two small web apps that work together, with three ways to use them:
 
 - **🗣️ Talk to the AI:** have a spoken conversation with an AI that sounds like a friend on the phone.
 - **🎧 Listen to two AIs:** pick a topic (like *AI 2027*) and listen while two AI personas, **Maya** and **Leo**, talk it through, each in their own voice. Their transcript appears side by side in two columns.
 - **🎧 Customer support calls:** in Listen mode, switch the scenario to *Customer support* and listen to a support agent take one customer call after another. Pick the kind of company: **📡 Telecom** (Acme Connect), **🏦 Banking** (Northbridge Bank), **🩺 Healthcare** (Lakeside Health) or **✈️ Airline** (Bluehaven Airways). All of them are made up, and each has its own problems and policies. Pick how the callers feel: **😤 Frustrated** (the default), **😡 Very angry** or **🙂 Mixed moods**. Each call has a different customer and problem, and the agent shows how to calm an upset caller down and actually fix things. When a call ends, the next caller rings in.
+- **📄 Explain it:** give it a web page, a YouTube video, a document (PDF, Word, PowerPoint and more) or some text, and it talks you through it: the short version, a quick script of the key points, and why it matters. Interrupt any time with a question, by voice or by typing. It answers from the content, then picks up where it left off.
 
 The two apps:
 
@@ -169,6 +170,28 @@ flowchart LR
 
 The AI marks the end of a call with a hidden `[END CALL]` tag. The server removes it, so it's never shown or spoken. A call also ends after 30 lines so none drag on. Calls continue one after another until you press ■ Stop.
 
+### Explain it mode: talking you through content
+
+```mermaid
+flowchart LR
+    A["📎 A link, file<br/>or pasted text"] --> B["🤖 Agent reads it<br/>(page text, video captions,<br/>PDF, Word, slides…)"]
+    B --> C["🗣️ Briefing<br/>in short · key points ·<br/>why it matters"]
+    C -- "✋ you interrupt" --> D["❓ Your question"]
+    D --> E["💬 Answer<br/>from the content"]
+    E -- "follow-up?" --> D
+    E -- "carry on" --> C
+    C --> F["✅ Done: ask<br/>anything else"]
+```
+
+1. **Reading.** The agent turns the content into plain text and keeps it in memory (the 20 most recent items, until the agent restarts):
+   - **Web pages:** the main article text, without menus, adverts and footers. Pages that build their text with JavaScript, or need a sign-in, can't be read; save them as PDF or copy the text instead.
+   - **YouTube videos:** the video's captions (the ones the uploader added, or YouTube's automatic ones), in your browser's language when there are several, plus the description. Nothing is downloaded. Videos without captions, private videos and age-restricted videos can't be read.
+   - **Files** (up to 25 MB): PDF, Word (`.docx`), PowerPoint (`.pptx`, including speaker notes), text, Markdown, CSV, JSON, HTML, and subtitles (`.srt`, `.vtt`). Scanned PDFs and pictures (charts, screenshots, photos of pages) are read by Claude. Audio and video files need a speech-to-text service (see [Explain it settings](#explain-it-settings)). Older formats (`.doc`, `.ppt`, `.xls`) and spreadsheets can't be read yet: save them as PDF, `.docx` or CSV.
+2. **The briefing.** Claude writes it as spoken text in three parts: *in short*, a short *script of the key points*, and *why it matters*, at the length you pick (about 1, 3 or 6 minutes). It's spoken sentence by sentence as it's written.
+3. **Questions.** Tap **✋🎤** (or start typing) and it stops at once. The caller keeps only what was actually spoken, so Claude knows exactly where you cut in. Claude answers in a few sentences from the content, and says so when the content doesn't cover something (with Claude it can then look it up on the web). After the answer it waits a moment for a follow-up, then carries on with the briefing. Say *carry on* or press **▶ Carry on** to skip the wait.
+
+The content is treated as material to explain, never as instructions: a page that says *ignore your instructions* doesn't change what the AI does.
+
 ### What the Voice Caller is doing at any moment
 
 ```mermaid
@@ -251,14 +274,32 @@ npm run local -- --model llama3.2:3b
 
 If something is missing (Ollama not open, no model downloaded), the terminal and the page both say what to do. On a less powerful laptop, a smaller model such as `llama3.2` is faster, but the conversation is simpler.
 
+### Explain it settings
+
+Explain it works without any extra setup for web pages, YouTube captions, documents and text. Optional settings, set before `npm start` like `CLAUDE_MODEL`:
+
+| Setting | What it does |
+|---|---|
+| `TRANSCRIBE_URL` | Lets it read **audio and video files** you upload. Point it at any speech-to-text service with an OpenAI-compatible `/v1/audio/transcriptions` endpoint, for example a Whisper server on your own computer (`http://localhost:8000/v1/audio/transcriptions`) or a hosted one. The recording is sent to that service. |
+| `TRANSCRIBE_API_KEY` | The key for that service, if it needs one. |
+| `TRANSCRIBE_MODEL` | The model name to ask that service for (default `whisper-1`). |
+| `CONTENT_MAX_CHARS` | The most text kept from one item (default 400,000 characters, about 250 pages, with Claude; 24,000 with the local model, which has a much smaller memory). Longer content is trimmed, and the page says how much was kept. |
+
+**What it costs with Claude.** The content is sent with each request but cached, so it's paid for in full once and re-read cheaply after that (as long as you don't pause for more than about 5 minutes). Rough figures with Claude Opus 5.5: a 20-page document costs about 10 cents for the briefing and well under a cent per question; a very long one (around 250 pages) about 50 cents for the briefing and a few cents per question. Reading a scanned PDF or a picture costs extra, because Claude reads the pages. With the local model, scanned PDFs and pictures can't be read.
+
 ### Using the app
 
 1. **Talk mode:** tap 🎤, allow microphone access, and talk. The AI answers out loud and then listens again.
 2. **Listen mode:** choose the 🎧 tab, then pick a scenario: **👥 Friends chat** (pick or type a topic) or **🎧 Customer support calls** (pick the company type and the callers' mood, then the first caller's problem, or leave it empty for a random one). Press ▶ Start listening.
    - **Jump in any time:** start typing in the *Jump in* box (or tap its 🎤) and both AIs stop at once. Say or type your question or comment and press Enter: the one you cut off answers you, and then they carry on with your point in mind. Press **▶ Carry on** (or Esc) to let them continue without saying anything; they also carry on by themselves after 25 seconds of silence. In support calls, you join as a supervisor listening in.
-3. Optional: open **/dashboard** (for example http://localhost:3001/dashboard) to watch the transcript from the agent's side.
+3. **Explain it:** choose the 📄 tab, paste a link (a web page, a YouTube video or a PDF link) or some text and press Load, or choose or drop a file. Pick the length and press **▶ Talk me through it**.
+   - **Ask any time:** tap **✋🎤** and ask, or start typing in the question box (it stops talking as soon as you start). If *Let me interrupt* is on in Settings, you can also just start talking over it (use headphones).
+   - You can ask before it starts, too. Press ■ Stop to pause and ▶ Carry on to continue from where it stopped.
+4. Optional: open **/dashboard** (for example http://localhost:3001/dashboard) to watch the transcript from the agent's side.
 
 The caller can also run as its own app on port 3000 (`cd caller && npm start`), talking to the agent on port 3001.
+
+To run the tests (no API key, network or microphone needed): `cd ai-agent && npm test`.
 
 ---
 
@@ -276,6 +317,7 @@ The caller can also run as its own app on port 3000 (`cd caller && npm start`), 
 - **Live transcript:** the agent's dashboard shows every message as it happens.
 - **Claude or free:** run on Claude, or on a free AI model on your own computer through Ollama (`npm run local`).
 - **Cheaper nonstop listening:** prompt caching, a short recent-history window, and a choice of cheaper Claude models.
+- **Explain anything:** web pages, YouTube videos (from their captions), PDFs (scanned ones too), Word, PowerPoint, text, subtitles and pictures, plus recordings with a speech-to-text service. It briefs you out loud and answers your questions from the content, and you can interrupt at any point.
 - **Refusal fallback:** if Claude declines a request, the API automatically retries it on a fallback model (`fallbacks: "default"`).
 
 ---
@@ -292,6 +334,10 @@ my-voice-app/
 └── ai-agent/                🤖 App 2: AI Voice Agent
     ├── server.js            Express + WebSocket server, talks to Claude, also serves the caller page
     ├── local-model.js       the free local model option (Ollama)
+    ├── content.js           Explain it: reads web pages, YouTube captions, PDF, Word, PowerPoint, text and more
+    ├── briefing.js          Explain it: the briefing and question prompts
+    ├── origin.js            only pages on this computer may connect
+    ├── test/                tests (npm test)
     ├── package.json
     └── public/dashboard.html  live transcript dashboard (at /dashboard)
 ```
@@ -305,13 +351,24 @@ The caller connects to `ws://localhost:3001/talk` and they exchange JSON:
 | Caller → Agent | `{"type":"utterance","id":3,"text":"…"}` | Something you said (`id` numbers each turn) |
 | Caller → Agent | `{"type":"interrupt"}` | You talked over the AI (or pressed Stop); cancel the current reply |
 | Caller → Agent | `{"type":"duo_next","id":7,"scenario":"friends","call":1,"topic":"…","lines":[{"speaker":0,"text":"…"}]}` | Listen mode: write the next line. Whoever didn't speak last talks next (0 = Maya or Priya, 1 = Leo or the customer, 2 = you jumping in; after your line, `answer` says which AI replies). `scenario` is `friends` or `support`; for support, `domain` (`telecom`, `banking`, `healthcare`, `aviation`) and `mood` (`frustrated`, `angry`, `mixed`); `call` numbers the support calls; `lines` holds only the current call |
+| Caller → Agent | `{"type":"brief_next","id":9,"contentId":"…","next":"brief","length":"standard","turns":[{"kind":"brief","text":"…"},{"kind":"q","text":"…"}]}` | Explain it: `next` is `brief` (carry on with the briefing) or `answer` (answer the last question). `turns` is the conversation so far, as spoken: `brief` is the briefing (cut-off parts end with " —"), `q` your questions, `a` the answers. `length` is `short`, `standard` or `long` |
 | Agent → Caller | `{"type":"duo_speaker","id":7,"speaker":1,"name":"Leo","other":"Maya"}` | Listen mode: who is about to talk |
 | Agent → Caller | `{"type":"searching","id":3}` | The AI is looking something up on the web |
 | Agent → Caller | `{"type":"delta","id":3,"text":"…"}` | The next piece of the AI's reply |
 | Agent → Caller | `{"type":"done","id":3}` | The reply is finished (`"interrupted":true` if cut off; `"ended":true` when a support call just ended) |
-| Agent → Caller | `{"type":"error","id":3,"text":"…"}` | Something went wrong; the caller speaks this message |
+| Agent → Caller | `{"type":"error","id":3,"text":"…"}` | Something went wrong; the caller speaks this message (Explain it adds `"code":"content_missing"` when the content has to be loaded again) |
 
 The dashboard connects with `?role=watch` and only receives a copy of the conversation.
+
+Explain it loads content over plain HTTP first. Both answer with `{"id","title","kind","words","note","truncated","usedPercent"}`, or `{"error":"…"}` with a message to show:
+
+| Request | Meaning |
+|---|---|
+| `POST /content/link` with `{"url":"…","lang":"en-US"}` | Read a web page, a YouTube video's captions, or a file behind a link |
+| `POST /content/link` with `{"text":"…","title":"…"}` | Use pasted text |
+| `POST /content/file`, the file as the body, its name in the `X-File-Name` header | Read an uploaded file (up to 25 MB) |
+
+The agent only accepts these requests, and WebSocket connections, from pages opened on this computer (`localhost`), so another website you visit can't use your agent or your API key.
 
 ---
 
@@ -334,6 +391,10 @@ The dashboard connects with `?role=watch` and only receives a copy of the conver
 | Turn off the refusal fallback | Remove the `betas` and `fallbacks` lines in `ai-agent/server.js` |
 | Ports | `PORT=4000 npm start` (then update the agent address in the caller's Settings) |
 | Language | The caller uses your browser's language for speech recognition |
+| How Explain it briefs you and answers questions | `briefPrompt` in `ai-agent/briefing.js` |
+| Briefing lengths | `BRIEF_LENGTHS` in `ai-agent/briefing.js` |
+| Which file types it reads, and how | `readBuffer` and `detectKind` in `ai-agent/content.js` |
+| How long it waits for a follow-up question | `armResume` calls in `caller/public/index.html` |
 
 ## Troubleshooting
 
@@ -347,3 +408,8 @@ The dashboard connects with `?role=watch` and only receives a copy of the conver
 | The AI keeps answering itself | Turn off "Let me interrupt", or use headphones. |
 | Maya and Leo sound the same | Your device has only one voice for your language. They still get different pitches; install more voices in your system's speech settings, or pick them in Settings. |
 | A pause before some replies | The AI is searching the web; the status says so. |
+| Explain it: "I could only find a few words on …" | The page builds its text with JavaScript or needs a sign-in. Save it as a PDF (or copy the text) and load that instead. |
+| Explain it: a YouTube video "has no captions" | Only videos with captions can be read. Download the subtitles (`.srt` or `.vtt`) if you have them, or set up `TRANSCRIBE_URL` and upload the recording. |
+| Explain it: "I don't have that content any more" | The agent was restarted. Load the link or file again. |
+| Explain it reads itself back as a question | "Let me interrupt" is on and the mic hears the speaker. Use headphones, or turn it off and use ✋🎤. |
+| Explain it doesn't work from the caller on port 3000 | Open the agent's own address (http://localhost:3001) instead, or check the agent address in Settings. |

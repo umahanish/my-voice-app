@@ -1,7 +1,9 @@
 // AI Voice Agent — App 2
-// Two modes, both over one WebSocket (/talk):
-//   • Talk:   the caller sends what you said; Claude answers like a person on a phone call.
-//   • Listen: two AI personas (Maya and Leo) talk to each other about a topic while you listen.
+// Three modes, all over one WebSocket (/talk):
+//   • Talk:       the caller sends what you said; Claude answers like a person on a phone call.
+//   • Listen:     two AI personas (Maya and Leo) talk to each other about a topic while you listen.
+//   • Explain it: you give it a link, a video or a file; it talks you through it, and you can
+//                 interrupt to ask questions. The content is loaded over HTTP (/content/…) first.
 // Replies stream back as text; the caller app speaks them aloud.
 //
 // Which AI answers:
@@ -15,6 +17,9 @@ import express from "express";
 import { WebSocketServer } from "ws";
 import Anthropic from "@anthropic-ai/sdk";
 import { localModelName, checkLocalModel, streamLocalReply } from "./local-model.js";
+import { ContentError, MAX_BYTES, readLink, readFile, readPastedText, createContentStore, summaryOf, makeTranscriber } from "./content.js";
+import { originAllowed } from "./origin.js";
+import { briefPrompt, briefMessages, cleanTurns, nextStep, BRIEF_LENGTHS } from "./briefing.js";
 
 const PORT = Number(process.env.PORT || 3001);
 // Only this computer can open the app (no phones or other devices on the network).
@@ -228,9 +233,32 @@ async function streamClaudeReply({ system, messages, onText, onSearch, signal, w
   }
 }
 
+// Explain it mode: Claude reads a picture, or a scanned PDF that has no text layer, and writes
+// out what's in it, so the rest of the app can work with plain text.
+async function readVisualWithClaude(buffer, mediaType) {
+  const data = buffer.toString("base64");
+  const source = { type: "base64", media_type: mediaType, data };
+  const stream = client.beta.messages.stream({
+    model: CLAUDE_MODEL,
+    max_tokens: 64000,
+    output_config: { effort: "low" },
+    ...FALLBACKS,
+    messages: [{
+      role: "user",
+      content: [
+        mediaType === "application/pdf" ? { type: "document", source } : { type: "image", source },
+        { type: "text", text: "Write out all the text in this, faithfully and in reading order, as plain text. Where there's a chart, diagram, photo or table, describe what it shows in a sentence or two in [square brackets] at that point. Don't add any other commentary." },
+      ],
+    }],
+  });
+  const final = await stream.finalMessage();
+  if (final.stop_reason === "refusal") throw new ContentError("Claude declined to read that file.");
+  return final.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+}
+
 // Turns an error into a plain explanation with what to do about it.
 function explainError(err) {
-  if (err?.userMessage) return err.userMessage; // local model errors already explain themselves
+  if (err?.userMessage) return err.userMessage; // local model and content errors already explain themselves
   const msg = String(err?.message || err);
   const restart = "then stop the app (Ctrl+C) and run npm start again.";
   if (err instanceof Anthropic.AuthenticationError || /resolve authentication|api key|apiKey/i.test(msg))
@@ -285,15 +313,69 @@ function duoMessages(scenario, meIndex, topic, lines, total, o) {
 }
 
 // ---------------------------------------------------------------------------
+// Explain it mode: loading content
+// ---------------------------------------------------------------------------
+// The local model has a much smaller memory, so it gets less of a long document.
+const CONTENT_MAX_CHARS = Number(process.env.CONTENT_MAX_CHARS) || (USE_LOCAL ? 24_000 : 400_000);
+const contents = createContentStore({ maxChars: CONTENT_MAX_CHARS });
+const readers = {
+  transcribe: makeTranscriber(),
+  readVisual: USE_LOCAL ? null : readVisualWithClaude,
+};
+
+// Only pages opened on this computer may load content. The caller page on port 3000 is another
+// origin, so it gets the CORS headers it needs; any other website is turned away.
+function localPagesOnly(req, res, next) {
+  const origin = req.headers.origin;
+  if (!originAllowed(origin)) return res.status(403).json({ error: "Only pages opened on this computer can use the agent." });
+  if (origin) res.set({ "Access-Control-Allow-Origin": origin, Vary: "Origin" });
+  if (req.method !== "OPTIONS") return next();
+  res.set({ "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "content-type, x-file-name", "Access-Control-Max-Age": "600" });
+  res.sendStatus(204);
+}
+
+async function loadContent(res, read) {
+  try {
+    const item = contents.add(await read());
+    console.log(`Loaded ${item.kind}: "${item.title}" (${item.words} words${item.truncated ? `, first ${item.usedPercent}% kept` : ""})`);
+    broadcast({ type: "status", text: `📄 Loaded ${item.kind}: ${item.title}` });
+    res.json(summaryOf(item));
+  } catch (err) {
+    if (!(err instanceof ContentError)) console.error("Content error:", err);
+    res.status(err instanceof ContentError ? err.status : 500).json({ error: err instanceof ContentError ? err.userMessage : explainError(err) });
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Web server + WebSocket
 // ---------------------------------------------------------------------------
 const app = express();
+app.use("/content", localPagesOnly);
+// Explain it mode. A link or pasted text:  POST /content/link  {"url": "…"} or {"text": "…", "title": "…"}
+app.post("/content/link", express.json({ limit: "2mb" }), (req, res) => {
+  const { url, text, title, lang } = req.body || {};
+  if (typeof url === "string" && url.trim()) return loadContent(res, () => readLink(url, { ...readers, lang }));
+  if (typeof text === "string" && text.trim()) return loadContent(res, async () => readPastedText(text, title));
+  res.status(400).json({ error: "Give me a link or some text." });
+});
+// A file, sent as the request body. Its name goes in the X-File-Name header.
+app.post("/content/file", express.raw({ type: () => true, limit: MAX_BYTES }), (req, res) => {
+  let name = "";
+  try { name = decodeURIComponent(req.get("x-file-name") || ""); } catch {}
+  const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  loadContent(res, () => readFile(body, name, req.get("content-type"), readers));
+});
+// Bodies that are too big or broken get a plain answer instead of an HTML error page.
+app.use("/content", (err, req, res, next) => {
+  if (err?.type === "entity.too.large") return res.status(413).json({ error: "That's bigger than 25 MB, which is more than I can read." });
+  res.status(400).json({ error: "That request didn't come through properly. Try again." });
+});
 // The caller page is served here too, so everything works from one address.
 // The live transcript dashboard is at /dashboard.
 app.get("/dashboard", (req, res) => res.sendFile(path.join(here, "public", "dashboard.html")));
 app.use(express.static(path.join(here, "..", "caller", "public")));
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: "/talk" });
+const wss = new WebSocketServer({ server, path: "/talk", verifyClient: ({ origin }) => originAllowed(origin) });
 
 // Dashboards that just watch the conversation.
 const watchers = new Set();
@@ -404,6 +486,47 @@ wss.on("connection", (ws, req) => {
       } catch (err) {
         if (controller.signal.aborted) {
           send({ type: "done", id: turnId, interrupted: true });
+          broadcast({ type: "done", interrupted: true });
+        } else {
+          reportError(err, turnId);
+        }
+      } finally {
+        if (current === controller) current = null;
+      }
+      return;
+    }
+
+    // ---- Explain it mode: a spoken briefing on loaded content, with questions ----
+    if (msg.type === "brief_next") {
+      current?.abort();
+      const controller = (current = new AbortController());
+      const turnId = msg.id;
+      const content = contents.get(msg.contentId);
+      if (!content) {
+        send({ type: "error", id: turnId, code: "content_missing", text: "Sorry, I don't have that content any more. Please load it again.", detail: "The app was restarted, or a lot of other content was loaded since, so this one isn't in memory any more. Load the link or file again." });
+        if (current === controller) current = null;
+        return;
+      }
+      const turns = cleanTurns(msg.turns);
+      const next = nextStep(turns, msg.next);
+      const length = BRIEF_LENGTHS[msg.length] ? msg.length : "standard";
+      if (next === "answer") broadcast({ type: "user", text: turns.at(-1).text });
+      else if (!turns.length) broadcast({ type: "status", text: `📄 Explaining: ${content.title}` });
+      try {
+        await streamReply({
+          system: briefPrompt(content, VOICE_RULES),
+          messages: briefMessages(turns, next, length),
+          web: true,
+          numCtx: 16384, // local model: room for the content and the conversation
+          signal: controller.signal,
+          onText: (t) => { send({ type: "delta", id: turnId, text: t }); broadcast({ type: "delta", text: t }); },
+          onSearch: () => { send({ type: "searching", id: turnId }); broadcast({ type: "status", text: "Searching the web…" }); },
+        });
+        send({ type: "done", id: turnId, next });
+        broadcast({ type: "done" });
+      } catch (err) {
+        if (controller.signal.aborted) {
+          send({ type: "done", id: turnId, next, interrupted: true });
           broadcast({ type: "done", interrupted: true });
         } else {
           reportError(err, turnId);

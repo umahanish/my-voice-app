@@ -94,7 +94,7 @@ function thinkFilter() {
 // Same shape as the Claude version in server.js: streams text to onText and returns
 // the assistant message(s) to keep in the conversation history.
 export async function streamLocalReply(args, retried = false) {
-  const { system, messages, onText, signal } = args;
+  const { system, messages, onText, signal, numCtx } = args;
   if (!current) await resolveModel();
   let res;
   try {
@@ -105,7 +105,8 @@ export async function streamLocalReply(args, retried = false) {
     body: JSON.stringify({
       model: current,
       stream: true,
-      options: { temperature: 0.8 },
+      // num_ctx: how much text the model can take in; Explain it mode asks for more room.
+      options: { temperature: 0.8, ...(numCtx ? { num_ctx: numCtx } : {}) },
       messages: [
         { role: "system", content: system },
         ...messages.map((m) => ({ role: m.role, content: typeof m.content === "string" ? m.content : textOf(m.content) })),
