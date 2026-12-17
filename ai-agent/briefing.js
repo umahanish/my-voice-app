@@ -52,7 +52,7 @@ export function briefMessages(turns, next, length = "standard") {
     : `(Start the briefing. ${lengthRule})`;
   const messages = [{ role: "user", content: opening }];
   const push = (role, text) => {
-    const last = messages[messages.length - 1];
+    const last = messages.at(-1);
     if (last.role === role) last.content += "\n\n" + text;
     else messages.push({ role, content: text });
   };

@@ -18,7 +18,7 @@ import { WebSocketServer } from "ws";
 import Anthropic from "@anthropic-ai/sdk";
 import { localModelName, checkLocalModel, streamLocalReply } from "./local-model.js";
 import { ContentError, MAX_BYTES, readLink, readFile, readPastedText, createContentStore, summaryOf, makeTranscriber } from "./content.js";
-import { originAllowed } from "./origin.js";
+import { localOrigin, originAllowed } from "./origin.js";
 import { briefPrompt, briefMessages, cleanTurns, nextStep, BRIEF_LENGTHS } from "./briefing.js";
 
 const PORT = Number(process.env.PORT || 3001);
@@ -328,7 +328,7 @@ const readers = {
 function localPagesOnly(req, res, next) {
   const origin = req.headers.origin;
   if (!originAllowed(origin)) return res.status(403).json({ error: "Only pages opened on this computer can use the agent." });
-  if (origin) res.set({ "Access-Control-Allow-Origin": origin, Vary: "Origin" });
+  if (origin) res.set({ "Access-Control-Allow-Origin": localOrigin(origin), Vary: "Origin" });
   if (req.method !== "OPTIONS") return next();
   res.set({ "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "content-type, x-file-name", "Access-Control-Max-Age": "600" });
   res.sendStatus(204);
@@ -363,7 +363,7 @@ app.post("/content/file", express.raw({ type: () => true, limit: MAX_BYTES }), (
   let name = "";
   try { name = decodeURIComponent(req.get("x-file-name") || ""); } catch {}
   const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-  loadContent(res, () => readFile(body, name, req.get("content-type"), readers));
+  return loadContent(res, () => readFile(body, name, req.get("content-type"), readers));
 });
 // Bodies that are too big or broken get a plain answer instead of an HTML error page.
 app.use("/content", (err, req, res, next) => {

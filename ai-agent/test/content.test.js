@@ -8,7 +8,7 @@ import {
   readFile, readLink, readPastedText, createContentStore, clip, ContentError, makeTranscriber,
 } from "../content.js";
 import { briefPrompt, briefMessages, cleanTurns, nextStep, ASK_TAG } from "../briefing.js";
-import { originAllowed } from "../origin.js";
+import { localOrigin, originAllowed } from "../origin.js";
 
 const LONG = Array.from({ length: 80 }, (_, i) => `Sentence number ${i} about solar panels and batteries.`).join(" ");
 
@@ -253,4 +253,7 @@ test("only pages on this computer may connect", () => {
   assert.ok(!originAllowed("https://evil.example"));
   assert.ok(!originAllowed("http://localhost.evil.example"));
   assert.ok(!originAllowed("null"));
+  assert.equal(localOrigin("http://localhost:3000"), "http://localhost:3000");
+  assert.equal(localOrigin("https://127.0.0.1"), "https://127.0.0.1");
+  assert.equal(localOrigin("https://evil.example"), null);
 });

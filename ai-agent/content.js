@@ -26,7 +26,7 @@ const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", nda
 export function decodeEntities(s) {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
     if (e[0] === "#") {
-      const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      const n = e[1] === "x" || e[1] === "X" ? Number.parseInt(e.slice(2), 16) : Number.parseInt(e.slice(1), 10);
       return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
     }
     return NAMED[e.toLowerCase()] ?? m;
@@ -38,7 +38,7 @@ export function tidy(text) {
   return text
     .replace(/\r\n?/g, "\n")
     .replace(/[\u00a0\t\f\v ]+/g, " ")
-    .replace(/ *\n */g, "\n")
+    .split("\n").map((line) => line.trim()).join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -111,7 +111,7 @@ export function captionsToText(xml) {
   for (const m of xml.matchAll(/<(text|p)\b[^>]*>([\s\S]*?)<\/\1>/g)) {
     // Entities are sometimes escaped twice (&amp;#39;), so decode twice.
     const t = decodeEntities(decodeEntities(m[2].replace(/<[^>]+>/g, ""))).replace(/\s+/g, " ").trim();
-    if (t && t !== parts[parts.length - 1]) parts.push(t);
+    if (t && t !== parts.at(-1)) parts.push(t);
   }
   // A paragraph break every so often keeps a long transcript readable.
   const out = [];
@@ -233,7 +233,7 @@ export function subtitlesToText(s) {
   const lines = s.replace(/\r/g, "").split("\n").filter((l) =>
     l.trim() && l.trim() !== "WEBVTT" && !/^\d+$/.test(l.trim()) && !/-->/.test(l) && !/^(NOTE|STYLE|REGION)\b/.test(l.trim()));
   const out = [];
-  for (const l of lines) { const t = decodeEntities(l.replace(/<[^>]+>/g, "")).trim(); if (t && t !== out[out.length - 1]) out.push(t); }
+  for (const l of lines) { const t = decodeEntities(l.replace(/<[^>]+>/g, "")).trim(); if (t && t !== out.at(-1)) out.push(t); }
   return tidy(out.join(" ").replace(/([.!?…]["”’]?) /g, "$1\n"));
 }
 
