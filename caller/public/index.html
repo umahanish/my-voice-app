@@ -891,7 +891,13 @@ $("drop").addEventListener("dragleave", () => $("drop").classList.remove("over")
 $("drop").addEventListener("drop", (e) => { e.preventDefault(); $("drop").classList.remove("over"); loadFile(e.dataTransfer.files[0]); });
 
 function markLength() { document.querySelectorAll("#lengths button").forEach(b => b.classList.toggle("on", b.dataset.l === ex.length)); }
-$("lengths").onclick = (e) => { const l = e.target.dataset?.l; if (!l) return; ex.length = l; localStorage.exLength = l; markLength(); };
+$("lengths").onclick = (e) => {
+  const l = e.target.dataset?.l;
+  if (!l) return;
+  ex.length = l;
+  localStorage.exLength = l;
+  markLength();
+};
 markLength();
 
 // ---- The briefing and the answers ----
@@ -917,7 +923,11 @@ function requestEx(next) {
   t.split = sentenceSplitter((s) => {
     const u = speak(s, 0); if (!u) return;
     t.lastU = u;
-    u.addEventListener("start", () => { if (ex.current !== t) return; t.said += s.trim() + " "; exSpeaking(t); });
+    u.addEventListener("start", () => {
+      if (ex.current !== t) return;
+      t.said += s.trim() + " ";
+      exSpeaking(t);
+    });
   });
   if (!send({ type: "brief_next", id: turnId, contentId: ex.content.id, next, length: ex.length, turns: ex.turns })) {
     ex.current = null;
@@ -1066,7 +1076,10 @@ if (window.isSecureContext && SR) {
       if (ex.running && speakingCount > 0) setTimeout(() => { if (speakingCount > 0 && !askListening) listenAsk("barge"); }, 250);
       return;
     }
-    if (was === "follow") { if (ex.paused) resumeEx(); return; }
+    if (was === "follow") {
+      if (ex.paused) resumeEx();
+      return;
+    }
     setExState("I didn't catch that. Tap ✋🎤 to try again, or type" + (canCarryOn() ? ", or press ▶ Carry on." : "."));
     if (ex.paused) armResume(25000);
   };
