@@ -90,6 +90,7 @@
   .jump #askGo { background: #e8eaf0; color: #1b1d22; }
   .big:disabled { opacity: .5; cursor: default; }
   [hidden] { display: none !important; }
+  #toLatest { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 2; border: 0; border-radius: 999px; padding: 9px 16px; font: inherit; cursor: pointer; background: #1b1d22; color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
 </style>
 </head>
 <body>
@@ -179,6 +180,7 @@
     <label><input type="checkbox" id="bargeIn"> Talk and Explain it modes: let me interrupt the AI just by talking while it speaks (use headphones, or it may hear itself)</label>
   </details>
 </main>
+<button type="button" id="toLatest" hidden>⬇ Latest</button>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -311,10 +313,36 @@ function sentenceSplitter(onSentence) {
 
 // col: 0 = left column, 1 = right column. Each message gets its own row, so reading top to bottom follows the conversation.
 const rows = {};
-function followLatest(el) {
-  $(el.parentNode.id).scrollTop = $(el.parentNode.id).scrollHeight;
-  el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+// The transcript follows the latest message only while you are at the latest message. Scroll up
+// to read earlier lines or reach the controls and it stays where you are; "⬇ Latest", or
+// scrolling back down, makes it follow again.
+let following = true, lastEl = null, autoScrolling = false;
+function latestInView() {
+  if (!lastEl?.isConnected) return true;
+  const log = lastEl.parentNode;
+  const logAtEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+  return logAtEnd && lastEl.getBoundingClientRect().bottom <= window.innerHeight + 120;
 }
+function setFollowing(on) {
+  following = on;
+  $("toLatest").hidden = on;
+}
+function followLatest(el, force = false) {
+  lastEl = el;
+  if (force) setFollowing(true);
+  if (!following) {
+    $("toLatest").hidden = false;
+    return;
+  }
+  autoScrolling = true;
+  el.parentNode.scrollTop = el.parentNode.scrollHeight;
+  el.scrollIntoView({ block: "end" });
+  // Our own scroll fires scroll events too; skip those so only your scrolling changes the setting.
+  requestAnimationFrame(() => requestAnimationFrame(() => { autoScrolling = false; }));
+}
+document.addEventListener("scroll", () => {
+  if (!autoScrolling) setFollowing(latestInView());
+}, { capture: true, passive: true });
 function addMsg(log, cls, text, label, col) {
   const el = document.createElement("div");
   el.className = "msg " + cls + (col != null ? " c" + col : "");
@@ -323,7 +351,9 @@ function addMsg(log, cls, text, label, col) {
   if (label) { const b = document.createElement("b"); b.textContent = label; el.appendChild(b); }
   const span = document.createElement("span"); span.textContent = text; el.appendChild(span);
   el.body = span;
-  $(log).appendChild(el); followLatest(el);
+  $(log).appendChild(el);
+  // A new conversation, or something you said, brings the view back to the latest message.
+  followLatest(el, rows[log] === 1 || cls === "me" || cls === "you");
   return el;
 }
 
@@ -362,12 +392,14 @@ function setMode(m) {
   if (m === mode) return;
   if (mode === "talk") stopTalk(); else if (mode === "listen") stopDuo(); else stopEx();
   mode = m;
+  setFollowing(true);
   for (const [name, tab, view] of MODES) {
     $(tab).classList.toggle("on", m === name);
     $(view).hidden = m !== name; $(view).style.display = m === name ? "flex" : "none";
   }
 }
 for (const [name, tab] of MODES) $(tab).onclick = () => setMode(name);
+$("toLatest").onclick = () => { if (lastEl?.isConnected) followLatest(lastEl, true); else setFollowing(true); };
 
 function onSpeechChange() { if (mode === "talk") talkSpeechChanged(); else if (mode === "listen") duoPump(); else exSpeechChanged(); }
 
