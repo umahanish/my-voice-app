@@ -408,6 +408,7 @@ The agent only accepts these requests, and WebSocket connections, from pages ope
 | The AI keeps answering itself | Turn off "Let me interrupt", or use headphones. |
 | Maya and Leo sound the same | Your device has only one voice for your language. They still get different pitches; install more voices in your system's speech settings, or pick them in Settings. |
 | A pause before some replies | The AI is searching the web; the status says so. |
+| The transcript keeps jumping to the newest line | It follows only while you're at the latest message. Scroll up and it stays where you are; tap **⬇ Latest**, or scroll back to the end, to follow again. |
 | Explain it: "I could only find a few words on …" | The page builds its text with JavaScript or needs a sign-in. Save it as a PDF (or copy the text) and load that instead. |
 | Explain it: a YouTube video "has no captions" | Only videos with captions can be read. Download the subtitles (`.srt` or `.vtt`) if you have them, or set up `TRANSCRIBE_URL` and upload the recording. |
 | Explain it: "I don't have that content any more" | The agent was restarted. Load the link or file again. |
